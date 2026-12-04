@@ -949,13 +949,47 @@ int MarineVoiceForPick(int pick)
 	return variant_data->voice;
 }
 
+static int NameHas(const char *name, const char *word)
+{
+	int i;
+	int j;
+
+	if (!name || !word || !word[0])
+		return 0;
+	for (i = 0; name[i]; i++)
+	{
+		for (j = 0; word[j]; j++)
+		{
+			char c = name[i + j];
+			if (!c)
+				return 0;
+			if (c >= 'A' && c <= 'Z')
+				c = (char)(c - 'A' + 'a');
+			if (c != word[j])
+				break;
+		}
+		if (!word[j])
+			return 1;
+	}
+	return 0;
+}
+
+/* Parts of the gun, bottle or flamer the weapon body was built with. */
+static int CivilianWeaponSection(const char *name)
+{
+	return NameHas(name, "gun") || NameHas(name, "shot") || NameHas(name, "pistol")
+		|| NameHas(name, "flame") || NameHas(name, "canaster") || NameHas(name, "bottle")
+		|| NameHas(name, "molotov") || NameHas(name, "clip") || NameHas(name, "flash")
+		|| NameHas(name, "mag") || NameHas(name, "nozzle");
+}
+
 void ApplyCivilianAppearance(HMODELCONTROLLER *controller, int pick)
 {
 	HIERARCHY_VARIANT_DATA *variant_data;
 	HIERARCHY_SHAPE_REPLACEMENT *replacement_array;
 	int a;
 
-	if (!controller || !controller->section_data)
+	if (!controller || !controller->section_data || pick <= 0)
 		return;
 
 	variant_data = GetHierarchyAlternateShapeSetCollectionFromLibrary("hnpc_civvie", pick);
@@ -968,8 +1002,10 @@ void ApplyCivilianAppearance(HMODELCONTROLLER *controller, int pick)
 	{
 		SECTION_DATA *target_section;
 
-		/* A null shape in a set means "delete this part". Keep the body. */
-		if (!replacement_array[a].replacement_shape)
+		/* A null shape in a set means "delete this part". Keep the body, and keep
+		   the weapon this hierarchy was built around. */
+		if (!replacement_array[a].replacement_shape
+			|| CivilianWeaponSection(replacement_array[a].replaced_section_name))
 		{
 			a++;
 			continue;
@@ -980,6 +1016,7 @@ void ApplyCivilianAppearance(HMODELCONTROLLER *controller, int pick)
 		{
 			target_section->Shape = replacement_array[a].replacement_shape;
 			target_section->ShapeNum = replacement_array[a].replacement_shape_index;
+			target_section->replacement_id = replacement_array[a].replacement_id;
 			Setup_Texture_Animation_For_Section(target_section);
 		}
 		a++;
@@ -5196,7 +5233,9 @@ STRATEGYBLOCK *MakeNewCorpse()
 						root_section = GetNamedHierarchyFromLibrary("hnpc_civvie", "male_unarmed");
 					if (root_section)
 					{
+						extern int CivBodyPick;
 						Create_HModel(&corpseData->HModelController, root_section);
+						ApplyCivilianAppearance(&corpseData->HModelController, CivBodyPick);
 						InitHModelSequence(&corpseData->HModelController, (int)HMSQT_MarineStand, (int)MSSS_Standard, ONE_FIXED);
 						break;
 					}

@@ -957,7 +957,11 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		ThirdPersonElevates = 0;
 	}
 
-	/* Every civilian weapon body stays stock. The random shape set strips those hierarchies. */
+	if (CivilianBody() && CivBodyPick > 0)
+	{
+		extern void ApplyCivilianAppearance(HMODELCONTROLLER *controller, int pick);
+		ApplyCivilianAppearance(&ThirdPersonGhost.HModelController, CivBodyPick);
+	}
 	if (!CivilianBody() && AvP.PlayerType == I_Marine && !PlayAsAndroidPlayer && PlayerNpcClass != PNPC_Xenoborg && MarineBodyPick > 0)
 	{
 		extern void ApplyMarineAppearance(HMODELCONTROLLER *controller, int pick);
