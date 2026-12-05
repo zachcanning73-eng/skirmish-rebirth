@@ -173,8 +173,8 @@ void FirePlayerXenoborgGuns(void)
 	forward = GunMuzzleDirectionInWS;
 	if (forward.vx == 0 && forward.vy == 0 && forward.vz == 0 && Global_VDB_Ptr)
 	{
-		forward.vx = Global_VDB_Ptr->VDB_Mat.mat31;
-		forward.vy = Global_VDB_Ptr->VDB_Mat.mat32;
+		forward.vx = Global_VDB_Ptr->VDB_Mat.mat13;
+		forward.vy = Global_VDB_Ptr->VDB_Mat.mat23;
 		forward.vz = Global_VDB_Ptr->VDB_Mat.mat33;
 	}
 
@@ -851,6 +851,8 @@ static int StartThirdPersonReload(int crouched)
 			return 1;
 		return PlayThirdPersonIfExists((int)HMSQT_PredatorStand, (int)PSSS_Get_Weapon, -1, 0, 0);
 	}
+	if (PlayerPanicking && PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Panic_Reload, -1, 0, 0))
+		return 1;
 	if (PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Reload, -1, 0, 0))
 		return 1;
 	return PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Get_Weapon, -1, 0, 0);

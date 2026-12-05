@@ -32,6 +32,15 @@ so player.c is looking a bit bare at the moment. */
 #include "showcmds.h"
 #include "bonusabilities.h"
 #include "ConfigFile.h"
+#include "iofocus.h"
+#include "sfx.h"
+#include "bh_ais.h"
+#include "bh_marine.h"
+#include "bh_predator.h"
+#include <stdio.h>
+
+extern void NewOnScreenMessage(char *messagePtr);
+extern unsigned char KeyboardInput[];
 
 #define PLAYER_HMODEL 0
 
@@ -158,6 +167,187 @@ void ApplySelectedSpecies(int species)
 			PlayerNpcClass = PNPC_CivilianScavenger;
 			break;
 	}
+}
+
+/* J/L browse the classes, ; queues the highlighted one. It is applied on the next respawn. */
+int PendingPlayerClass = -1;
+static int ClassPickerCursor = -1;
+
+static const char *PlayerClassName(int species)
+{
+	static const char *names[] = {
+		"Marine", "Predator", "Alien",
+		"Pulse Rifle Marine", "Smartgun Marine", "Flamethrower Marine", "Sadar Marine",
+		"Grenade Launcher Marine", "Minigun Marine", "Skeeter Marine", "Pistol Marine",
+		"Android", "Predalien", "Praetorian", "Facehugger", "Queen", "Xenoborg",
+		"Civilian Shotgun", "Civilian Pistol", "Civilian Molotov", "Civilian Flamethrower",
+		"Civilian Scavenger"
+	};
+	if (species < 0 || species >= (int)(sizeof(names) / sizeof(names[0])))
+		return "Unknown";
+	return names[species];
+}
+
+static void UpdateClassPicker(void)
+{
+	extern unsigned char DebouncedKeyboardInput[];
+	extern void GetNextAllowedSpecies(int *species, BOOL search_forwards);
+	extern int MP_Species;
+	char message[128];
+	int step = 0;
+
+	if (AvP.Network == I_No_Network || IOFOCUS_AcceptTyping()
+		|| KeyboardInput[KEY_LEFTSHIFT] || KeyboardInput[KEY_RIGHTSHIFT])
+		return;
+	/* Tag and last-man-standing hand out species themselves. */
+	if (netGameData.gameType == NGT_PredatorTag || netGameData.gameType == NGT_AlienTag
+		|| netGameData.gameType == NGT_LastManStanding)
+		return;
+
+	if (DebouncedKeyboardInput[KEY_J])
+		step = -1;
+	else if (DebouncedKeyboardInput[KEY_L])
+		step = 1;
+
+	if (step)
+	{
+		int start;
+		if (ClassPickerCursor < 0)
+			ClassPickerCursor = PendingPlayerClass >= 0 ? PendingPlayerClass : MP_Species;
+		start = ClassPickerCursor;
+		/* GetNextAllowedSpecies only stops on a class it allows, so start one past the current one. */
+		ClassPickerCursor += step;
+		if (ClassPickerCursor > 21)
+			ClassPickerCursor = 0;
+		if (ClassPickerCursor < 0)
+			ClassPickerCursor = 21;
+		GetNextAllowedSpecies(&ClassPickerCursor, step > 0 ? TRUE : FALSE);
+		if (ClassPickerCursor < 0 || ClassPickerCursor > 21)
+			ClassPickerCursor = start;
+		sprintf(message, "CLASS: %s  (J/L browse, ; select)", PlayerClassName(ClassPickerCursor));
+		NewOnScreenMessage(message);
+	}
+	else if (DebouncedKeyboardInput[KEY_SEMICOLON] && ClassPickerCursor < 0)
+		NewOnScreenMessage("PRESS J OR L TO CHOOSE A CLASS FIRST");
+	else if (DebouncedKeyboardInput[KEY_SEMICOLON])
+	{
+		PendingPlayerClass = ClassPickerCursor;
+		sprintf(message, "%s SELECTED - YOU WILL BECOME THIS CLASS ON RESPAWN", PlayerClassName(PendingPlayerClass));
+		NewOnScreenMessage(message);
+	}
+}
+
+/* Shift+J/L browse NPC types, Shift+; spawns the highlighted one in front of the player. */
+extern void CastAlienBot(void);
+extern void CastPredAlienBot(void);
+extern void CastPraetorianBot(void);
+extern void CastFaceHugger(void);
+extern void CastQueen(void);
+extern void CastXenoborg(void);
+extern void CastSentrygun(void);
+extern void CastMarineBot(int weapon);
+extern void CastPredoBot(int weapon);
+
+enum { SPAWN_ALIEN, SPAWN_PREDALIEN, SPAWN_PRAETORIAN, SPAWN_FACEHUGGER, SPAWN_QUEEN,
+	SPAWN_XENOBORG, SPAWN_SENTRYGUN, SPAWN_MARINE, SPAWN_PREDATOR };
+
+static const struct
+{
+	const char *name;
+	int kind;
+	int weapon;
+} NpcSpawnList[] = {
+	{ "Alien", SPAWN_ALIEN, 0 },
+	{ "Predalien", SPAWN_PREDALIEN, 0 },
+	{ "Praetorian", SPAWN_PRAETORIAN, 0 },
+	{ "Facehugger", SPAWN_FACEHUGGER, 0 },
+	{ "Queen", SPAWN_QUEEN, 0 },
+	{ "Xenoborg", SPAWN_XENOBORG, 0 },
+	/* CreatePredoBot codes, not PNPCW values. Every predator carries the staff as its backup. */
+	{ "Predator (Wristblade)", SPAWN_PREDATOR, 0 },
+	{ "Predator (Plasma Caster)", SPAWN_PREDATOR, 1 },
+	{ "Predator (Pistol)", SPAWN_PREDATOR, 2 },
+	{ "Predator (Speargun)", SPAWN_PREDATOR, 4 },
+	{ "Pulse Rifle Marine", SPAWN_MARINE, MNPCW_PulseRifle },
+	{ "Smartgun Marine", SPAWN_MARINE, MNPCW_Smartgun },
+	{ "Flamethrower Marine", SPAWN_MARINE, MNPCW_Flamethrower },
+	{ "Sadar Marine", SPAWN_MARINE, MNPCW_SADAR },
+	{ "Grenade Launcher Marine", SPAWN_MARINE, MNPCW_GrenadeLauncher },
+	{ "Minigun Marine", SPAWN_MARINE, MNPCW_Minigun },
+	{ "Pistol Marine", SPAWN_MARINE, MNPCW_PistolMarine },
+	{ "Two Pistols Marine", SPAWN_MARINE, MNPCW_TwoPistols },
+	{ "Skeeter Marine", SPAWN_MARINE, MNPCW_Skeeter },
+	{ "Android", SPAWN_MARINE, MNPCW_Android },
+	{ "Civilian Shotgun", SPAWN_MARINE, MNPCW_MShotgun },
+	{ "Civilian Pistol", SPAWN_MARINE, MNPCW_MPistol },
+	{ "Civilian Flamethrower", SPAWN_MARINE, MNPCW_MFlamer },
+	{ "Civilian Molotov", SPAWN_MARINE, MNPCW_MMolotov },
+	{ "Civilian Unarmed", SPAWN_MARINE, MNPCW_MUnarmed },
+	{ "Scientist", SPAWN_MARINE, MNPCW_Scientist_A },
+	{ "Sentry Gun", SPAWN_SENTRYGUN, 0 },
+};
+#define NUM_NPC_SPAWNS ((int)(sizeof(NpcSpawnList) / sizeof(NpcSpawnList[0])))
+
+static void UpdateNpcSpawner(void)
+{
+	extern unsigned char DebouncedKeyboardInput[];
+	static int cursor = 0;
+	char message[128];
+
+	if (IOFOCUS_AcceptTyping() || !(KeyboardInput[KEY_LEFTSHIFT] || KeyboardInput[KEY_RIGHTSHIFT]))
+		return;
+
+	if (DebouncedKeyboardInput[KEY_J] || DebouncedKeyboardInput[KEY_L])
+	{
+		cursor += DebouncedKeyboardInput[KEY_L] ? 1 : -1;
+		if (cursor >= NUM_NPC_SPAWNS)
+			cursor = 0;
+		if (cursor < 0)
+			cursor = NUM_NPC_SPAWNS - 1;
+		sprintf(message, "NPC: %s  (SHIFT+J/L browse, SHIFT+; spawn)", NpcSpawnList[cursor].name);
+		NewOnScreenMessage(message);
+		return;
+	}
+	if (!DebouncedKeyboardInput[KEY_SEMICOLON])
+		return;
+
+	/* NPCs only exist on this machine, so online peers would never see them. */
+	if (AvP.Network != I_No_Network && !netGameData.skirmishMode)
+	{
+		NewOnScreenMessage("NPC SPAWNING ONLY WORKS IN SKIRMISH OR SINGLE PLAYER");
+		return;
+	}
+	switch (NpcSpawnList[cursor].kind)
+	{
+		case SPAWN_ALIEN: CastAlienBot(); break;
+		case SPAWN_PREDALIEN: CastPredAlienBot(); break;
+		case SPAWN_PRAETORIAN: CastPraetorianBot(); break;
+		case SPAWN_FACEHUGGER: CastFaceHugger(); break;
+		case SPAWN_QUEEN: CastQueen(); break;
+		case SPAWN_XENOBORG: CastXenoborg(); break;
+		case SPAWN_SENTRYGUN: CastSentrygun(); break;
+		/* CreateMarineBot counts weapons from 1; 0 means a random weapon. */
+		case SPAWN_MARINE: CastMarineBot(NpcSpawnList[cursor].weapon + 1); break;
+		case SPAWN_PREDATOR: CastPredoBot(NpcSpawnList[cursor].weapon); break;
+	}
+	sprintf(message, "SPAWNED %s", NpcSpawnList[cursor].name);
+	NewOnScreenMessage(message);
+}
+
+/* Called as the dead player respawns. The species switch below it sees the change. */
+void ApplyPendingPlayerClass(void)
+{
+	extern int MP_Species;
+	NETGAME_CHARACTERTYPE current;
+
+	if (PendingPlayerClass < 0)
+		return;
+	current = netGameData.myCharacterType;
+	ApplySelectedSpecies(PendingPlayerClass);
+	netGameData.myCharacterType = current;
+	MP_Species = PendingPlayerClass;
+	PendingPlayerClass = -1;
+	ClassPickerCursor = -1;
 }
 
 int NpcStatForPlayerClass(void)
@@ -806,6 +996,9 @@ void MaintainPlayer(void)
 	{
 		MaintainPlayersInventory();
 	}
+	UpdateClassPicker();
+	if (playerStatusPtr->IsAlive)
+		UpdateNpcSpawner();
 
 	if (ShowAdj)
 	{

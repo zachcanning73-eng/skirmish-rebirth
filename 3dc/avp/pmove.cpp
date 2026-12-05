@@ -1228,6 +1228,8 @@ static void NetPlayerDeadProcessing(STRATEGYBLOCK *sbPtr)
 	{
 		if(AreThereAnyLivesLeft())
 		{
+			extern void ApplyPendingPlayerClass(void);
+			ApplyPendingPlayerClass();
 			//check for change of character
 			if(netGameData.myCharacterType!=netGameData.myNextCharacterType)
 			{

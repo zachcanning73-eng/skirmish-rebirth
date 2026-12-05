@@ -5551,20 +5551,21 @@ int FireShotgun(PLAYER_WEAPON_DATA *weaponPtr)
 	Normalise(&right);
 	Normalise(&up);
 
-	/* The viewmodel muzzle stays on the pulled-back camera. Pellets leave the chest. */
+	/* Third person fires from the chest toward the crosshair point. First person fires
+	   from the eye like the stock guns: the viewmodel barrel is offset from the crosshair
+	   and a parallel pattern from it never centres on the sight. */
 	extern VECTORCH PlayerShotOrigin;
 	extern int PlayerShotOriginValid;
 	if (PlayerShotOriginValid)
 		muzzle = PlayerShotOrigin;
-	else if (PWMFSDP)
-		muzzle = PWMFSDP->World_Offset;
 	else
 		muzzle = Global_VDB_Ptr->VDB_World;
 
 	for (pellet = 0; ShotgunBlast[pellet].vz > 0; pellet++)
 	{
-		int spreadX = ShotgunBlast[pellet].vx;
-		int spreadY = ShotgunBlast[pellet].vy;
+		/* The NPC pattern scatters too far for the player to land pellets past close range. */
+		int spreadX = ShotgunBlast[pellet].vx * 2 / 3;
+		int spreadY = ShotgunBlast[pellet].vy * 2 / 3;
 		if (ShotgunStockOpen)
 		{
 			spreadX /= 3;
@@ -5573,7 +5574,8 @@ int FireShotgun(PLAYER_WEAPON_DATA *weaponPtr)
 		world.vx = MUL_FIXED(forward.vx, ShotgunBlast[pellet].vz) + MUL_FIXED(right.vx, spreadX) + MUL_FIXED(up.vx, spreadY);
 		world.vy = MUL_FIXED(forward.vy, ShotgunBlast[pellet].vz) + MUL_FIXED(right.vy, spreadX) + MUL_FIXED(up.vy, spreadY);
 		world.vz = MUL_FIXED(forward.vz, ShotgunBlast[pellet].vz) + MUL_FIXED(right.vz, spreadX) + MUL_FIXED(up.vz, spreadY);
-		CastLOSProjectile(Player->ObStrategyBlock, &muzzle, &world, AMMO_SHOTGUN, 1, 0);
+		/* Double damage per pellet. AMMO_SHOTGUN is shared with the NPC shotguns, so scale here. */
+		CastLOSProjectile(Player->ObStrategyBlock, &muzzle, &world, AMMO_SHOTGUN, 2, 0);
 	}
 
 	CurrentGameStats_WeaponFired(PlayerStatusPtr->SelectedWeaponSlot, 1);
