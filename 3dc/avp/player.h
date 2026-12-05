@@ -15,7 +15,8 @@ enum
 	PNPC_Civilian,
 	PNPC_CivilianPistol,
 	PNPC_CivilianMolotov,
-	PNPC_CivilianFlamer
+	PNPC_CivilianFlamer,
+	PNPC_CivilianScavenger
 };
 
 extern int PlayerNpcClass;

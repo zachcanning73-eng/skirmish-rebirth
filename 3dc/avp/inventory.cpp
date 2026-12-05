@@ -433,9 +433,11 @@ void InitialisePlayersInventory(PLAYER_STATUS *playerStatusPtr)
 				if (PlayerNpcClass == PNPC_Civilian
 					|| PlayerNpcClass == PNPC_CivilianPistol
 					|| PlayerNpcClass == PNPC_CivilianMolotov
-					|| PlayerNpcClass == PNPC_CivilianFlamer)
+					|| PlayerNpcClass == PNPC_CivilianFlamer
+					|| PlayerNpcClass == PNPC_CivilianScavenger)
 				{
-					if (PlayerNpcClass == PNPC_CivilianPistol)
+					/* The scavenger starts with the pistol and picks up anything a marine can. */
+					if (PlayerNpcClass == PNPC_CivilianPistol || PlayerNpcClass == PNPC_CivilianScavenger)
 					{
 						a=SlotForThisWeapon(WEAPON_MARINE_PISTOL);
 						if (a!=-1) {

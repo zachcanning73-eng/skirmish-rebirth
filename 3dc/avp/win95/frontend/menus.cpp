@@ -3877,10 +3877,11 @@ static void RenderMenuElement(AVPMENU_ELEMENT *elementPtr, int e, int y)
 					"Civilian Shotgun",
 					"Civilian Pistol",
 					"Civilian Molotov",
-					"Civilian Flamethrower"
+					"Civilian Flamethrower",
+					"Civilian Scavenger"
 				};
 				int speciesIndex = *(elementPtr->SliderValuePtr) - 11;
-				if (speciesIndex >= 0 && speciesIndex < 10)
+				if (speciesIndex >= 0 && speciesIndex < (int)(sizeof(speciesNames) / sizeof(speciesNames[0])))
 					textPtr = (char *)speciesNames[speciesIndex];
 			}
 			else

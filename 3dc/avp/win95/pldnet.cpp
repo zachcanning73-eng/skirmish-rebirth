@@ -11710,6 +11710,7 @@ void GetNextAllowedSpecies(int *species, BOOL search_forwards)
 			case 18: // civilian pistol
 			case 19: // civilian molotov
 			case 20: // civilian flamethrower
+			case 21: // civilian scavenger
 				if (netGameData.skirmishMode) {
 					return;
 				}
@@ -11721,7 +11722,7 @@ void GetNextAllowedSpecies(int *species, BOOL search_forwards)
 		{
 			(*species)++;
 
-			if (*species > 20) {
+			if (*species > 21) {
 				*species = 0;
 			}
 		}
@@ -11730,13 +11731,13 @@ void GetNextAllowedSpecies(int *species, BOOL search_forwards)
 			(*species)--;
 
 			if (*species < 0) {
-				*species = 20;
+				*species = 21;
 			}
 		}
 
 		count++;
 	}
-	while (count < 21);
+	while (count < 22);
 
 	// oh dear no allowable species
 	*species = 0;

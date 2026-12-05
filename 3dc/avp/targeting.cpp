@@ -161,9 +161,9 @@ void CalculateWhereGunIsPointing(TEMPLATE_WEAPON_DATA *twPtr, PLAYER_WEAPON_DATA
 	}
 
 	{
-		/* Panic spray stays in a cone around the crosshair. View-space z is the look axis. */
-		extern int PlayerPanicSpray;
-		if (PlayerPanicSpray)
+		/* Panicked shots stay in a cone around the crosshair. View-space z is the look axis. */
+		extern int PlayerPanicking;
+		if (PlayerPanicking)
 		{
 			GunMuzzleDirectionInVS.vx += (FastRandom() % 20001) - 10000;
 			GunMuzzleDirectionInVS.vy += (FastRandom() % 20001) - 10000;
@@ -195,15 +195,17 @@ void CalculatePlayersTarget(TEMPLATE_WEAPON_DATA *twPtr, PLAYER_WEAPON_DATA *wea
 			VECTORCH *body = &Player->ObStrategyBlock->DynPtr->Position;
 			VECTORCH *cam = &Global_VDB_Ptr->VDB_World;
 			VECTORCH offset;
-			int camDist;
+			int bodyAlong;
 			int accept = 0;
 
+			/* How far along the crosshair ray the body sits. Hits past that are in front
+			   of the player; straight-line distance rejected targets beside the body. */
 			offset.vx = body->vx - cam->vx;
 			offset.vy = body->vy - cam->vy;
 			offset.vz = body->vz - cam->vz;
-			camDist = Approximate3dMagnitude(&offset);
+			bodyAlong = MUL_FIXED(offset.vx, viewDir.vx) + MUL_FIXED(offset.vy, viewDir.vy) + MUL_FIXED(offset.vz, viewDir.vz);
 
-			if (LOS_ObjectHitPtr && LOS_Lambda + 400 >= camDist)
+			if (LOS_ObjectHitPtr && LOS_Lambda > bodyAlong)
 				aim = LOS_Point;
 			else
 			{
@@ -216,9 +218,9 @@ void CalculatePlayersTarget(TEMPLATE_WEAPON_DATA *twPtr, PLAYER_WEAPON_DATA *wea
 			   Start at the chest and a step along the crosshair. */
 			muzzle = *body;
 			muzzle.vy -= 1000;
-			muzzle.vx += viewDir.vx >> 6;
-			muzzle.vy += viewDir.vy >> 6;
-			muzzle.vz += viewDir.vz >> 6;
+			muzzle.vx += viewDir.vx >> 7;
+			muzzle.vy += viewDir.vy >> 7;
+			muzzle.vz += viewDir.vz >> 7;
 
 			offset.vx = aim.vx - muzzle.vx;
 			offset.vy = aim.vy - muzzle.vy;

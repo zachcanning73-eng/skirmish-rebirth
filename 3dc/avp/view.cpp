@@ -52,6 +52,8 @@ extern NetID MultiplayerObservedPlayer;
 int ThirdPersonView = 0;
 int PlayerMolotovQueued = 0;
 static SECTION_DATA *ThrownBottle = 0;
+/* 1 queues the NPC power-up for the next live frame, 2 while it plays. */
+static int XenoborgPowerUp = 0;
 extern int PlayAsAndroidPlayer;
 extern int AndroidBodyPick;
 extern NetID AvPNetID;
@@ -71,7 +73,7 @@ static int ThirdPersonReloadLatch = 0;
 static int ThirdPersonPanic = 0;
 static int ThirdPersonGesture = 0;
 extern int CivPanic;
-extern int PlayerPanicSpray;
+extern int PlayerPanicking;
 extern int CivBodyPick;
 extern int MarineBodyPick;
 static int ThirdPersonIdleTime = 0;
@@ -115,7 +117,8 @@ static void DropThirdPersonMagazine(HMODELCONTROLLER *controller, int weaponId)
 		return;
 	}
 
-	if (PlayerNpcClass == PNPC_CivilianFlamer)
+	if (PlayerNpcClass == PNPC_CivilianFlamer
+		|| (PlayerNpcClass == PNPC_CivilianScavenger && weaponId == WEAPON_FLAMETHROWER))
 		clipName = "flame canaster";
 	else if (weaponId == WEAPON_PULSERIFLE)
 		clipName = "pulse mag";
@@ -170,8 +173,8 @@ void FirePlayerXenoborgGuns(void)
 	forward = GunMuzzleDirectionInWS;
 	if (forward.vx == 0 && forward.vy == 0 && forward.vz == 0 && Global_VDB_Ptr)
 	{
-		forward.vx = Global_VDB_Ptr->VDB_Mat.mat31;
-		forward.vy = Global_VDB_Ptr->VDB_Mat.mat32;
+		forward.vx = Global_VDB_Ptr->VDB_Mat.mat13;
+		forward.vy = Global_VDB_Ptr->VDB_Mat.mat23;
 		forward.vz = Global_VDB_Ptr->VDB_Mat.mat33;
 	}
 
@@ -606,7 +609,19 @@ static int CivilianBody(void)
 	return PlayerNpcClass == PNPC_Civilian
 		|| PlayerNpcClass == PNPC_CivilianPistol
 		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer;
+		|| PlayerNpcClass == PNPC_CivilianFlamer
+		|| PlayerNpcClass == PNPC_CivilianScavenger;
+}
+
+/* The scavenger carries whatever it picked up. Civilians only have
+   shotgun, pistol and flamer bodies, so long guns use the shotgun one. */
+static const char *ScavengerBodyName(int weapon)
+{
+	if (weapon == WEAPON_FLAMETHROWER)
+		return "male_flamer";
+	if (weapon == WEAPON_MARINE_PISTOL || weapon == WEAPON_TWO_PISTOLS || weapon == WEAPON_CUDGEL)
+		return "male_pistol";
+	return "male_shotgun";
 }
 
 /* NPC marines, civilians and androids all pitch the gun with an Elevation delta.
@@ -836,6 +851,8 @@ static int StartThirdPersonReload(int crouched)
 			return 1;
 		return PlayThirdPersonIfExists((int)HMSQT_PredatorStand, (int)PSSS_Get_Weapon, -1, 0, 0);
 	}
+	if (PlayerPanicking && PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Panic_Reload, -1, 0, 0))
+		return 1;
 	if (PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Reload, -1, 0, 0))
 		return 1;
 	return PlayThirdPersonIfExists((int)HMSQT_MarineStand, (int)MSSS_Get_Weapon, -1, 0, 0);
@@ -922,11 +939,7 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if (ThirdPersonBody && !ThirdPersonBodyIsLive())
 		ResetThirdPersonBody();
 
-	if ((PlayerNpcClass == PNPC_Civilian
-		|| PlayerNpcClass == PNPC_CivilianPistol
-		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer)
-		&& CivBodyPick <= 0)
+	if (CivilianBody() && CivBodyPick <= 0)
 	{
 		extern void ChooseCivAppearance(void);
 		ChooseCivAppearance();
@@ -934,10 +947,7 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if (AvP.PlayerType == I_Marine
 		&& !PlayAsAndroidPlayer
 		&& PlayerNpcClass != PNPC_Xenoborg
-		&& PlayerNpcClass != PNPC_Civilian
-		&& PlayerNpcClass != PNPC_CivilianPistol
-		&& PlayerNpcClass != PNPC_CivilianMolotov
-		&& PlayerNpcClass != PNPC_CivilianFlamer
+		&& !CivilianBody()
 		&& MarineBodyPick <= 0)
 	{
 		extern void ChooseMarineAppearance(void);
@@ -945,7 +955,8 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	}
 
 	weapon = playerStatusPtr->WeaponSlot[playerStatusPtr->SelectedWeaponSlot].WeaponIDNumber;
-	if (AvP.PlayerType == I_Alien || PlayerNpcClass >= PNPC_Predalien)
+	if (AvP.PlayerType == I_Alien
+		|| (PlayerNpcClass >= PNPC_Predalien && PlayerNpcClass != PNPC_CivilianScavenger))
 		weapon = 0;
 	else if (PlayAsAndroidPlayer
 		&& weapon != WEAPON_MARINE_PISTOL
@@ -953,10 +964,7 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		weapon = WEAPON_AUTOSHOTGUN;
 	if (PlayAsAndroidPlayer)
 		pick = AndroidBodyPick;
-	else if (PlayerNpcClass == PNPC_Civilian
-		|| PlayerNpcClass == PNPC_CivilianPistol
-		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer)
+	else if (CivilianBody())
 		pick = CivBodyPick;
 	else if (AvP.PlayerType == I_Marine && !PlayAsAndroidPlayer && PlayerNpcClass != PNPC_Xenoborg)
 		pick = MarineBodyPick;
@@ -996,6 +1004,8 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		built = BuildThirdPersonHierarchy(GetNamedHierarchyFromLibrary("hnpc_civvie", "male_bottle"), (int)HMSQT_MarineStand, (int)MSSS_Standard);
 	else if (PlayerNpcClass == PNPC_CivilianFlamer)
 		built = BuildThirdPersonHierarchy(GetNamedHierarchyFromLibrary("hnpc_civvie", "male_flamer"), (int)HMSQT_MarineStand, (int)MSSS_Standard);
+	else if (PlayerNpcClass == PNPC_CivilianScavenger)
+		built = BuildThirdPersonHierarchy(GetNamedHierarchyFromLibrary("hnpc_civvie", ScavengerBodyName(weapon)), (int)HMSQT_MarineStand, (int)MSSS_Standard);
 	else if (AvP.PlayerType == I_Predator)
 		CreatePredatorHModel(&ThirdPersonGhost, weapon);
 	else if (AvP.PlayerType == I_Alien)
@@ -1066,9 +1076,7 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	ThirdPersonPanic = 0;
 	ThirdPersonGesture = 0;
 	ThirdPersonIdleTime = 0;
-	if (PlayerNpcClass == PNPC_Xenoborg
-		&& PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Power_Up, ONE_FIXED * 2, 0, 0))
-		ThirdPersonGesture = 1;
+	XenoborgPowerUp = 1;
 	ThirdPersonBody->ObWorld = Player->ObStrategyBlock->DynPtr->Position;
 	ThirdPersonBody->ObMat = Player->ObMat;
 	ThirdPersonBody->ObEuler = Player->ObEuler;
@@ -1147,8 +1155,13 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if (!playerStatusPtr->IsAlive)
 	{
 		/* The local corpse is created invisible so a first-person camera
-		   is not stuck inside it. In third person that just makes the body vanish. */
-		if (playerStatusPtr->MyCorpse && playerStatusPtr->MyCorpse->SBdptr)
+		   is not stuck inside it. In third person that just makes the body vanish.
+		   The xenoborg's corpse is built on a marine skeleton, so it stays hidden
+		   and the xenoborg body plays its own death. */
+		XenoborgPowerUp = 1;
+		if (PlayerNpcClass == PNPC_Xenoborg && playerStatusPtr->MyCorpse && playerStatusPtr->MyCorpse->SBdptr)
+			playerStatusPtr->MyCorpse->SBdptr->ObFlags |= ObFlag_NotVis;
+		else if (playerStatusPtr->MyCorpse && playerStatusPtr->MyCorpse->SBdptr)
 		{
 			ThirdPersonBody->ObFlags |= ObFlag_NotVis;
 			playerStatusPtr->MyCorpse->SBdptr->ObFlags &= ~ObFlag_NotVis;
@@ -1190,6 +1203,18 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		return;
 	}
 	ThirdPersonDeathPlayed = 0;
+	if (PlayerNpcClass != PNPC_Xenoborg)
+		XenoborgPowerUp = 0;
+	else if (XenoborgPowerUp == 1)
+	{
+		XenoborgPowerUp = 0;
+		if (PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Power_Up, ONE_FIXED * 2, 0, 0))
+		{
+			XenoborgPowerUp = 2;
+			ThirdPersonGesture = 0;
+			Sound_Play(SID_POWERUP, "d", &dynPtr->Position);
+		}
+	}
 	if (!ThirdPersonView)
 	{
 		ThirdPersonBody->ObFlags |= ObFlag_NotVis;
@@ -1198,6 +1223,13 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		return;
 	}
 	ThirdPersonBody->ObFlags &= ~ObFlag_NotVis;
+	/* Walking does not cut the power-up short, the same as the NPC standing up. */
+	if (XenoborgPowerUp == 2)
+	{
+		if (!HModelAnimation_IsFinished(&ThirdPersonGhost.HModelController))
+			return;
+		XenoborgPowerUp = 0;
+	}
 
 	weaponPtr = &playerStatusPtr->WeaponSlot[playerStatusPtr->SelectedWeaponSlot];
 	secondary = (weaponPtr->CurrentState == WEAPONSTATE_FIRING_SECONDARY
@@ -1247,8 +1279,8 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		}
 	}
 
-	/* Panic spray: the gun sweeps on the NPC WildFire clips for as long as it fires. */
-	if (PlayerPanicSpray && !ThirdPersonReload
+	/* Panicked and firing: the gun sweeps on the NPC WildFire clips for as long as the trigger is held. */
+	if (PlayerPanicking && firing && !ThirdPersonReload
 		&& (ThirdPersonBodyKind == TPB_Marine || npcBody)
 		&& weaponPtr->WeaponIDNumber != WEAPON_CUDGEL
 		&& PlayerNpcClass != PNPC_CivilianMolotov
@@ -1266,7 +1298,7 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if (ThirdPersonPanic == 2)
 		ThirdPersonPanic = 0;
 
-	if (firing && !PlayerPanicSpray)
+	if (firing)
 	{
 		ThirdPersonPanic = 0;
 		CivPanic = 0;
@@ -1274,54 +1306,21 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	else if (CivPanic && !ThirdPersonReload && !ThirdPersonPanic
 		&& (ThirdPersonBodyKind == TPB_Marine || ThirdPersonBodyKind == TPB_NpcWeapon))
 	{
-		int started = 0;
-		int wild[5];
-		int wildCount;
-		int roll;
-		if (ThirdPersonBodyKind == TPB_NpcWeapon)
+		/* Panicking without shooting: the NPC panic clips. WildFire waits for the trigger. */
+		int sub = (FastRandom() & 1) ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One;
+		int started = PlayThirdPersonIfExists((int)HMSQT_MarineStand, sub, -1, 0, 0);
+		if (!started)
+			started = PlayThirdPersonIfExists((int)HMSQT_MarineStand,
+				sub == (int)MSSS_Panic_One ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One, -1, 0, 0);
+		CivPanic = 0;
+		if (started)
 		{
-			/* WildFire on these weapon bodies is the template skeleton. Scream and shoot, keep the civ pose. */
-			int sub = (FastRandom() & 1) ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One;
-			started = PlayThirdPersonIfExists((int)HMSQT_MarineStand, sub, -1, 0, 0);
-			if (!started)
-				started = PlayThirdPersonIfExists((int)HMSQT_MarineStand,
-					sub == (int)MSSS_Panic_One ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One, -1, 0, 0);
-			CivPanic = 0;
-			if (started)
-			{
-				ThirdPersonPanic = 1;
-				ThirdPersonFire = 0;
-				ThirdPersonGesture = 0;
-			}
-		}
-		else
-		{
-			wild[0] = (int)MSSS_WildFire_0;
-			wild[1] = (int)MSSS_WildFire_22;
-			wild[2] = (int)MSSS_WildFire_45;
-			wild[3] = (int)MSSS_WildFire_67;
-			wild[4] = (int)MSSS_WildFire_90;
-			wildCount = 5;
-			roll = FastRandom() % wildCount;
-			started = PlayThirdPersonIfExists((int)HMSQT_MarineStand, wild[roll], -1, 0, 0);
-			if (!started)
-			{
-				int sub = (FastRandom() & 1) ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One;
-				started = PlayThirdPersonIfExists((int)HMSQT_MarineStand, sub, -1, 0, 0);
-				if (!started)
-					started = PlayThirdPersonIfExists((int)HMSQT_MarineStand,
-						sub == (int)MSSS_Panic_One ? (int)MSSS_Panic_Two : (int)MSSS_Panic_One, -1, 0, 0);
-			}
-			CivPanic = 0;
-			if (started)
-			{
-				ThirdPersonPanic = 1;
-				ThirdPersonFire = 0;
-				ThirdPersonGesture = 0;
-			}
+			ThirdPersonPanic = 1;
+			ThirdPersonFire = 0;
+			ThirdPersonGesture = 0;
 		}
 	}
-	if (ThirdPersonPanic && (!firing || PlayerPanicSpray))
+	if (ThirdPersonPanic && !firing)
 	{
 		if (HModelAnimation_IsFinished(controller))
 			ThirdPersonPanic = 0;

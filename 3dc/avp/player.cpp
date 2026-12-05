@@ -32,6 +32,15 @@ so player.c is looking a bit bare at the moment. */
 #include "showcmds.h"
 #include "bonusabilities.h"
 #include "ConfigFile.h"
+#include "iofocus.h"
+#include "sfx.h"
+#include "bh_ais.h"
+#include "bh_marine.h"
+#include "bh_predator.h"
+#include <stdio.h>
+
+extern void NewOnScreenMessage(char *messagePtr);
+extern unsigned char KeyboardInput[];
 
 #define PLAYER_HMODEL 0
 
@@ -47,8 +56,7 @@ int MarineBodyPick = 0;
 int MarineVoice = 0;
 int MarineVoicePitch = 0;
 int CivPanic = 0;
-int PlayerPanicSpray = 0;
-static int CivPanicCooldown = 0;
+int PlayerPanicking = 0;
 extern int CivilianVoiceForPick(int pick);
 extern int MarineVoiceForPick(int pick);
 extern int GetRandomHierarchyCollectionIndex(const char *rif_name);
@@ -152,7 +160,194 @@ void ApplySelectedSpecies(int species)
 			AvP.PlayerType = I_Marine;
 			PlayerNpcClass = PNPC_CivilianFlamer;
 			break;
+		case 21:
+			netGameData.myCharacterType = NGCT_Marine;
+			netGameData.myNextCharacterType = NGCT_Marine;
+			AvP.PlayerType = I_Marine;
+			PlayerNpcClass = PNPC_CivilianScavenger;
+			break;
 	}
+}
+
+/* J/L browse the classes, ; queues the highlighted one. It is applied on the next respawn. */
+int PendingPlayerClass = -1;
+static int ClassPickerCursor = -1;
+
+static const char *PlayerClassName(int species)
+{
+	static const char *names[] = {
+		"Marine", "Predator", "Alien",
+		"Pulse Rifle Marine", "Smartgun Marine", "Flamethrower Marine", "Sadar Marine",
+		"Grenade Launcher Marine", "Minigun Marine", "Skeeter Marine", "Pistol Marine",
+		"Android", "Predalien", "Praetorian", "Facehugger", "Queen", "Xenoborg",
+		"Civilian Shotgun", "Civilian Pistol", "Civilian Molotov", "Civilian Flamethrower",
+		"Civilian Scavenger"
+	};
+	if (species < 0 || species >= (int)(sizeof(names) / sizeof(names[0])))
+		return "Unknown";
+	return names[species];
+}
+
+static void UpdateClassPicker(void)
+{
+	extern unsigned char DebouncedKeyboardInput[];
+	extern void GetNextAllowedSpecies(int *species, BOOL search_forwards);
+	extern int MP_Species;
+	char message[128];
+	int step = 0;
+
+	if (AvP.Network == I_No_Network || IOFOCUS_AcceptTyping()
+		|| KeyboardInput[KEY_LEFTSHIFT] || KeyboardInput[KEY_RIGHTSHIFT])
+		return;
+	/* Tag and last-man-standing hand out species themselves. */
+	if (netGameData.gameType == NGT_PredatorTag || netGameData.gameType == NGT_AlienTag
+		|| netGameData.gameType == NGT_LastManStanding)
+		return;
+
+	if (DebouncedKeyboardInput[KEY_J])
+		step = -1;
+	else if (DebouncedKeyboardInput[KEY_L])
+		step = 1;
+
+	if (step)
+	{
+		int start;
+		if (ClassPickerCursor < 0)
+			ClassPickerCursor = PendingPlayerClass >= 0 ? PendingPlayerClass : MP_Species;
+		start = ClassPickerCursor;
+		/* GetNextAllowedSpecies only stops on a class it allows, so start one past the current one. */
+		ClassPickerCursor += step;
+		if (ClassPickerCursor > 21)
+			ClassPickerCursor = 0;
+		if (ClassPickerCursor < 0)
+			ClassPickerCursor = 21;
+		GetNextAllowedSpecies(&ClassPickerCursor, step > 0 ? TRUE : FALSE);
+		if (ClassPickerCursor < 0 || ClassPickerCursor > 21)
+			ClassPickerCursor = start;
+		sprintf(message, "CLASS: %s  (J/L browse, ; select)", PlayerClassName(ClassPickerCursor));
+		NewOnScreenMessage(message);
+	}
+	else if (DebouncedKeyboardInput[KEY_SEMICOLON] && ClassPickerCursor < 0)
+		NewOnScreenMessage("PRESS J OR L TO CHOOSE A CLASS FIRST");
+	else if (DebouncedKeyboardInput[KEY_SEMICOLON])
+	{
+		PendingPlayerClass = ClassPickerCursor;
+		sprintf(message, "%s SELECTED - YOU WILL BECOME THIS CLASS ON RESPAWN", PlayerClassName(PendingPlayerClass));
+		NewOnScreenMessage(message);
+	}
+}
+
+/* Shift+J/L browse NPC types, Shift+; spawns the highlighted one in front of the player. */
+extern void CastAlienBot(void);
+extern void CastPredAlienBot(void);
+extern void CastPraetorianBot(void);
+extern void CastFaceHugger(void);
+extern void CastQueen(void);
+extern void CastXenoborg(void);
+extern void CastSentrygun(void);
+extern void CastMarineBot(int weapon);
+extern void CastPredoBot(int weapon);
+
+enum { SPAWN_ALIEN, SPAWN_PREDALIEN, SPAWN_PRAETORIAN, SPAWN_FACEHUGGER, SPAWN_QUEEN,
+	SPAWN_XENOBORG, SPAWN_SENTRYGUN, SPAWN_MARINE, SPAWN_PREDATOR };
+
+static const struct
+{
+	const char *name;
+	int kind;
+	int weapon;
+} NpcSpawnList[] = {
+	{ "Alien", SPAWN_ALIEN, 0 },
+	{ "Predalien", SPAWN_PREDALIEN, 0 },
+	{ "Praetorian", SPAWN_PRAETORIAN, 0 },
+	{ "Facehugger", SPAWN_FACEHUGGER, 0 },
+	{ "Queen", SPAWN_QUEEN, 0 },
+	{ "Xenoborg", SPAWN_XENOBORG, 0 },
+	/* CreatePredoBot codes, not PNPCW values. Every predator carries the staff as its backup. */
+	{ "Predator (Wristblade)", SPAWN_PREDATOR, 0 },
+	{ "Predator (Plasma Caster)", SPAWN_PREDATOR, 1 },
+	{ "Predator (Pistol)", SPAWN_PREDATOR, 2 },
+	{ "Predator (Speargun)", SPAWN_PREDATOR, 4 },
+	{ "Pulse Rifle Marine", SPAWN_MARINE, MNPCW_PulseRifle },
+	{ "Smartgun Marine", SPAWN_MARINE, MNPCW_Smartgun },
+	{ "Flamethrower Marine", SPAWN_MARINE, MNPCW_Flamethrower },
+	{ "Sadar Marine", SPAWN_MARINE, MNPCW_SADAR },
+	{ "Grenade Launcher Marine", SPAWN_MARINE, MNPCW_GrenadeLauncher },
+	{ "Minigun Marine", SPAWN_MARINE, MNPCW_Minigun },
+	{ "Pistol Marine", SPAWN_MARINE, MNPCW_PistolMarine },
+	{ "Two Pistols Marine", SPAWN_MARINE, MNPCW_TwoPistols },
+	{ "Skeeter Marine", SPAWN_MARINE, MNPCW_Skeeter },
+	{ "Android", SPAWN_MARINE, MNPCW_Android },
+	{ "Civilian Shotgun", SPAWN_MARINE, MNPCW_MShotgun },
+	{ "Civilian Pistol", SPAWN_MARINE, MNPCW_MPistol },
+	{ "Civilian Flamethrower", SPAWN_MARINE, MNPCW_MFlamer },
+	{ "Civilian Molotov", SPAWN_MARINE, MNPCW_MMolotov },
+	{ "Civilian Unarmed", SPAWN_MARINE, MNPCW_MUnarmed },
+	{ "Scientist", SPAWN_MARINE, MNPCW_Scientist_A },
+	{ "Sentry Gun", SPAWN_SENTRYGUN, 0 },
+};
+#define NUM_NPC_SPAWNS ((int)(sizeof(NpcSpawnList) / sizeof(NpcSpawnList[0])))
+
+static void UpdateNpcSpawner(void)
+{
+	extern unsigned char DebouncedKeyboardInput[];
+	static int cursor = 0;
+	char message[128];
+
+	if (IOFOCUS_AcceptTyping() || !(KeyboardInput[KEY_LEFTSHIFT] || KeyboardInput[KEY_RIGHTSHIFT]))
+		return;
+
+	if (DebouncedKeyboardInput[KEY_J] || DebouncedKeyboardInput[KEY_L])
+	{
+		cursor += DebouncedKeyboardInput[KEY_L] ? 1 : -1;
+		if (cursor >= NUM_NPC_SPAWNS)
+			cursor = 0;
+		if (cursor < 0)
+			cursor = NUM_NPC_SPAWNS - 1;
+		sprintf(message, "NPC: %s  (SHIFT+J/L browse, SHIFT+; spawn)", NpcSpawnList[cursor].name);
+		NewOnScreenMessage(message);
+		return;
+	}
+	if (!DebouncedKeyboardInput[KEY_SEMICOLON])
+		return;
+
+	/* NPCs only exist on this machine, so online peers would never see them. */
+	if (AvP.Network != I_No_Network && !netGameData.skirmishMode)
+	{
+		NewOnScreenMessage("NPC SPAWNING ONLY WORKS IN SKIRMISH OR SINGLE PLAYER");
+		return;
+	}
+	switch (NpcSpawnList[cursor].kind)
+	{
+		case SPAWN_ALIEN: CastAlienBot(); break;
+		case SPAWN_PREDALIEN: CastPredAlienBot(); break;
+		case SPAWN_PRAETORIAN: CastPraetorianBot(); break;
+		case SPAWN_FACEHUGGER: CastFaceHugger(); break;
+		case SPAWN_QUEEN: CastQueen(); break;
+		case SPAWN_XENOBORG: CastXenoborg(); break;
+		case SPAWN_SENTRYGUN: CastSentrygun(); break;
+		/* CreateMarineBot counts weapons from 1; 0 means a random weapon. */
+		case SPAWN_MARINE: CastMarineBot(NpcSpawnList[cursor].weapon + 1); break;
+		case SPAWN_PREDATOR: CastPredoBot(NpcSpawnList[cursor].weapon); break;
+	}
+	sprintf(message, "SPAWNED %s", NpcSpawnList[cursor].name);
+	NewOnScreenMessage(message);
+}
+
+/* Called as the dead player respawns. The species switch below it sees the change. */
+void ApplyPendingPlayerClass(void)
+{
+	extern int MP_Species;
+	NETGAME_CHARACTERTYPE current;
+
+	if (PendingPlayerClass < 0)
+		return;
+	current = netGameData.myCharacterType;
+	ApplySelectedSpecies(PendingPlayerClass);
+	netGameData.myCharacterType = current;
+	MP_Species = PendingPlayerClass;
+	PendingPlayerClass = -1;
+	ClassPickerCursor = -1;
 }
 
 int NpcStatForPlayerClass(void)
@@ -175,7 +370,8 @@ int NpcStatForPlayerClass(void)
 		case PNPC_CivilianPistol:
 		case PNPC_CivilianMolotov:
 		case PNPC_CivilianFlamer:
-			return I_NPC_Civilian;
+		case PNPC_CivilianScavenger:
+			return I_NPC_CivilianPlayer;
 		default:
 			return -1;
 	}
@@ -191,6 +387,7 @@ const char *PlayerClassBodyRif(void)
 		case PNPC_CivilianPistol:
 		case PNPC_CivilianMolotov:
 		case PNPC_CivilianFlamer:
+		case PNPC_CivilianScavenger:
 			return "hnpc_civvie.rif";
 		case PNPC_Predalien:
 			return "hnpcpred_alien.rif";
@@ -223,7 +420,8 @@ static int CivilianPlayer(void)
 	return PlayerNpcClass == PNPC_Civilian
 		|| PlayerNpcClass == PNPC_CivilianPistol
 		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer;
+		|| PlayerNpcClass == PNPC_CivilianFlamer
+		|| PlayerNpcClass == PNPC_CivilianScavenger;
 }
 
 static int HumanMarinePlayer(void)
@@ -266,6 +464,7 @@ void ChooseMarineAppearance(void)
 	MarineBodyPick = pick;
 	MarineVoicePitch = (FastRandom() & 255) - 128;
 	MarineVoice = MarineVoiceForPick(MarineBodyPick);
+	PlayerPanicking = 0;
 }
 
 void ChooseCivAppearance(void)
@@ -282,21 +481,37 @@ void ChooseCivAppearance(void)
 	CivVoicePitch = (FastRandom() & 255) - 128;
 	CivVoice = CivilianVoiceForPick(CivBodyPick);
 	CivPanic = 0;
-	CivPanicCooldown = 0;
+	PlayerPanicking = 0;
 }
 
-/* P is the only panic trigger: scream, panic clip and a two-second spray. */
-static void ForceCivilianPanic(PLAYER_STATUS *playerStatusPtr)
+/* P toggles panic. Like the NPCs, a panicking player screams at random,
+   and switches to angry screams while shooting. */
+static void UpdatePlayerPanic(PLAYER_STATUS *playerStatusPtr, PLAYER_WEAPON_DATA *weaponPtr)
 {
 	extern unsigned char DebouncedKeyboardInput[];
+	static int screamTimer = 0;
+	int firing;
 
-	if (!DebouncedKeyboardInput[KEY_P] || CivPanic || PlayerPanicSpray)
+	if (DebouncedKeyboardInput[KEY_P])
+	{
+		PlayerPanicking = !PlayerPanicking;
+		CivPanic = PlayerPanicking ? 2 : 0;
+		screamTimer = 0;
+	}
+	if (!PlayerPanicking)
 		return;
-	CivPanic = 2;
-	CivPanicCooldown = ONE_FIXED * 6;
-	PlayerPanicSpray = ONE_FIXED * 2;
-	if (playerStatusPtr->soundHandle == SOUND_NOACTIVEINDEX)
-		PlayerMarineScream(SC_Panic, 0, &playerStatusPtr->soundHandle);
+
+	firing = playerStatusPtr->Mvt_InputRequests.Flags.Rqst_FirePrimaryWeapon
+		|| weaponPtr->CurrentState == WEAPONSTATE_FIRING_PRIMARY
+		|| weaponPtr->CurrentState == WEAPONSTATE_RECOIL_PRIMARY;
+	screamTimer -= NormalFrameTime;
+	if (screamTimer > 0 || playerStatusPtr->soundHandle != SOUND_NOACTIVEINDEX)
+		return;
+	PlayerMarineScream(firing ? SC_Angry : SC_Panic, 0, &playerStatusPtr->soundHandle);
+	if (firing)
+		screamTimer = (ONE_FIXED >> 1) + (FastRandom() % ONE_FIXED);
+	else
+		screamTimer = ONE_FIXED + (FastRandom() % (ONE_FIXED * 3));
 }
 
 /*KJL****************************************************************************************
@@ -434,12 +649,9 @@ void InitPlayer(STRATEGYBLOCK* sbPtr, int sb_type)
 					PlayerType = I_NPC_Android;
 					break;
 				}
-				if (PlayerNpcClass == PNPC_Civilian
-					|| PlayerNpcClass == PNPC_CivilianPistol
-					|| PlayerNpcClass == PNPC_CivilianMolotov
-					|| PlayerNpcClass == PNPC_CivilianFlamer)
+				if (CivilianPlayer())
 				{
-					PlayerType = I_NPC_Civilian;
+					PlayerType = I_NPC_CivilianPlayer;
 					break;
 				}
 				if (PlayerNpcClass == PNPC_Xenoborg)
@@ -784,6 +996,9 @@ void MaintainPlayer(void)
 	{
 		MaintainPlayersInventory();
 	}
+	UpdateClassPicker();
+	if (playerStatusPtr->IsAlive)
+		UpdateNpcSpawner();
 
 	if (ShowAdj)
 	{
@@ -818,20 +1033,10 @@ void MaintainPlayer(void)
 	if ((CivilianPlayer() || HumanMarinePlayer()) && playerStatusPtr->IsAlive)
 	{
 		PLAYER_WEAPON_DATA *weaponPtr = &playerStatusPtr->WeaponSlot[playerStatusPtr->SelectedWeaponSlot];
-		if (CivPanicCooldown > 0)
-			CivPanicCooldown -= NormalFrameTime;
-		ForceCivilianPanic(playerStatusPtr);
-		if (PlayerPanicSpray > 0)
-		{
-			PlayerPanicSpray -= NormalFrameTime;
-			if (PlayerPanicSpray < 0)
-				PlayerPanicSpray = 0;
-			else if (weaponPtr->WeaponIDNumber != WEAPON_CUDGEL
-				&& PlayerNpcClass != PNPC_CivilianMolotov
-				&& weaponPtr->PrimaryRoundsRemaining > 0)
-				playerStatusPtr->Mvt_InputRequests.Flags.Rqst_FirePrimaryWeapon = 1;
-		}
+		UpdatePlayerPanic(playerStatusPtr, weaponPtr);
 	}
+	else
+		PlayerPanicking = 0;
 
 	DoPlayerCloakingSystem();/* Patrick 22/8/97 : Cloaking stuff */
 	//	HandlePredatorVisionModes();
@@ -1457,7 +1662,9 @@ static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incomin
 		}
 		case I_Marine:
 		{
-			if (!PlayAsAndroidPlayer)
+			if (PlayerNpcClass == PNPC_Xenoborg)
+				Sound_Play(SID_SENTRYGUNDEST,"d",&dynPtr->Position);
+			else if (!PlayAsAndroidPlayer)
 			{
 				if (damage->Id==AMMO_FACEHUGGER) {
 					PlayerMarineScream(SC_Facehugged,0,NULL);
