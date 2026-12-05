@@ -285,72 +285,7 @@ void ChooseCivAppearance(void)
 	CivPanicCooldown = 0;
 }
 
-static int CivilianThreatNear(int *extreme)
-{
-	int i;
-	int threatNear = 0;
-	VECTORCH *me;
-
-	*extreme = 0;
-	if (!Player || !Player->ObStrategyBlock || !Player->ObStrategyBlock->DynPtr)
-		return 0;
-	me = &Player->ObStrategyBlock->DynPtr->Position;
-	for (i = 0; i < NumActiveStBlocks; i++)
-	{
-		STRATEGYBLOCK *sb = ActiveStBlockList[i];
-		int dx, dy, dz;
-		int threat = 0;
-		if (!sb || sb == Player->ObStrategyBlock || !sb->DynPtr)
-			continue;
-		switch (sb->I_SBtype)
-		{
-			case I_BehaviourAlien:
-			case I_BehaviourAlienPlayer:
-			case I_BehaviourQueenAlien:
-			case I_BehaviourFaceHugger:
-			case I_BehaviourPredator:
-			case I_BehaviourPredatorPlayer:
-			case I_BehaviourXenoborg:
-			case I_BehaviourPredatorAlien:
-				threat = 1;
-				break;
-			default:
-				break;
-		}
-		if (!threat)
-			continue;
-		dx = sb->DynPtr->Position.vx - me->vx;
-		dy = sb->DynPtr->Position.vy - me->vy;
-		dz = sb->DynPtr->Position.vz - me->vz;
-		if (dx < 0) dx = -dx;
-		if (dy < 0) dy = -dy;
-		if (dz < 0) dz = -dz;
-		if (dy > 4000 || dx > 12000 || dz > 12000)
-			continue;
-		threatNear++;
-		if (dx < 4500 && dz < 4500)
-			*extreme = 1;
-	}
-	return threatNear;
-}
-
-static void TryCivilianPanic(PLAYER_STATUS *playerStatusPtr, int extreme)
-{
-	int needed = CivilianPlayer() ? 2 : 3;
-	if ((!CivilianPlayer() && !HumanMarinePlayer()) || !playerStatusPtr || !playerStatusPtr->IsAlive)
-		return;
-	if (CivPanicCooldown > 0 || CivPanic)
-		return;
-	if (CivilianThreatNear(&extreme) < needed)
-		return;
-	CivPanic = 2;
-	CivPanicCooldown = ONE_FIXED * 6;
-	PlayerPanicSpray = ONE_FIXED * 2;
-	if (playerStatusPtr->soundHandle == SOUND_NOACTIVEINDEX)
-		PlayerMarineScream(SC_Panic, 0, &playerStatusPtr->soundHandle);
-}
-
-/* P panics on demand: same scream, panic clip and two-second spray as the threat trigger. */
+/* P is the only panic trigger: scream, panic clip and a two-second spray. */
 static void ForceCivilianPanic(PLAYER_STATUS *playerStatusPtr)
 {
 	extern unsigned char DebouncedKeyboardInput[];
@@ -882,12 +817,9 @@ void MaintainPlayer(void)
 
 	if ((CivilianPlayer() || HumanMarinePlayer()) && playerStatusPtr->IsAlive)
 	{
-		int extreme = 0;
 		PLAYER_WEAPON_DATA *weaponPtr = &playerStatusPtr->WeaponSlot[playerStatusPtr->SelectedWeaponSlot];
 		if (CivPanicCooldown > 0)
 			CivPanicCooldown -= NormalFrameTime;
-		else
-			TryCivilianPanic(playerStatusPtr, extreme);
 		ForceCivilianPanic(playerStatusPtr);
 		if (PlayerPanicSpray > 0)
 		{
@@ -1311,7 +1243,7 @@ void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplie
 
 				case I_Marine:
 				{
-					if (PlayAsAndroidPlayer)
+					if (PlayAsAndroidPlayer || PlayerNpcClass == PNPC_Xenoborg)
 						break;
 					if (damage->Id==AMMO_FACEHUGGER) {
 						PlayerMarineScream(SC_Facehugged,pitch,&playerStatusPtr->soundHandle);
@@ -1339,8 +1271,6 @@ void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplie
 						PlayerMarineScream(SC_Pain,pitch,&playerStatusPtr->soundHandle);
 						if(AvP.Network!=I_No_Network) netGameData.myLastScream=SC_Pain;
 					}
-					if (sbPtr->SBDamageBlock.Health > 0 && (deltaHealth || deltaArmour))
-						TryCivilianPanic(playerStatusPtr, 0);
 					break;
 				}
 
@@ -1470,6 +1400,8 @@ void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplie
 					MakeBloodExplosion(&Global_VDB_Ptr->VDB_World, 127, &abovePosition, deltaHealth/ONE_FIXED, PARTICLE_ALIEN_BLOOD);
 					break;
 				case I_Marine:
+					if (PlayerNpcClass == PNPC_Xenoborg)
+						break;
 					MakeBloodExplosion(&Global_VDB_Ptr->VDB_World, 127, &abovePosition, deltaHealth/ONE_FIXED,
 						PlayAsAndroidPlayer ? PARTICLE_ANDROID_BLOOD : PARTICLE_HUMAN_BLOOD);
 					break;
