@@ -51,10 +51,12 @@ extern NetID MultiplayerObservedPlayer;
    the weapon that body was built with, and that class's stand, run and attack. */
 int ThirdPersonView = 0;
 int PlayerMolotovQueued = 0;
+static SECTION_DATA *ThrownBottle = 0;
 extern int PlayAsAndroidPlayer;
 extern int AndroidBodyPick;
 extern NetID AvPNetID;
 extern unsigned char DebouncedKeyboardInput[];
+extern unsigned char KeyboardInput[];
 
 DISPLAYBLOCK *ThirdPersonBody = 0;
 static NETGHOSTDATABLOCK ThirdPersonGhost;
@@ -570,6 +572,7 @@ void ResetThirdPersonBody(void)
 	AndroidArmRip = 0;
 	AndroidArmAnim = 0;
 	PlayerXenoborgBeamsOn = 0;
+	ThrownBottle = 0;
 }
 
 static int ThirdPersonBodyIsLive(void)
@@ -658,11 +661,23 @@ static int PlayMarineHit(int crouched)
 	int sequence = crouched ? (int)HMSQT_MarineCrouch : (int)HMSQT_MarineStand;
 	int start = FastRandom() % 6;
 	int i;
+	HMODELCONTROLLER *controller = &ThirdPersonGhost.HModelController;
+	DELTA_CONTROLLER *delta;
 
+	/* Hit clips are deltas. Played as the main sequence they drop the root into the floor. */
 	for (i = 0; i < 6; i++)
 	{
-		if (PlayThirdPersonIfExists(sequence, hits[(start + i) % 6], -1, 0, 0))
-			return 1;
+		int sub = hits[(start + i) % 6];
+		if (!HModelSequence_Exists(controller, sequence, sub))
+			continue;
+		delta = Get_Delta_Sequence(controller, "HitDelta");
+		if (!delta)
+			delta = Add_Delta_Sequence(controller, "HitDelta", sequence, sub, -1);
+		if (!delta)
+			return 0;
+		Start_Delta_Sequence(delta, sequence, sub, -1);
+		delta->Playing = 1;
+		return 1;
 	}
 	return 0;
 }
@@ -905,6 +920,7 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 
 	if (ThirdPersonGhost.HModelController.section_data)
 		Dispel_HModel(&ThirdPersonGhost.HModelController);
+	ThrownBottle = 0;
 
 	memset(&ThirdPersonGhost, 0, sizeof(ThirdPersonGhost));
 	ThirdPersonGhost.playerId = AvPNetID;
@@ -1017,7 +1033,18 @@ static void ThrowPlayerMolotov(void)
 		return;
 	orient = &Player->ObStrategyBlock->DynPtr->OrientMat;
 	SpawnMolotovCocktail(bottle, orient);
+	ThrownBottle = bottle;
 	PlayerMolotovQueued = 0;
+}
+
+/* Splicing the bottle into the molotov cuts it off the body for good.
+   NPCs turn unarmed after one throw; the player gets the bottle back. */
+static void RestoreThrownBottle(void)
+{
+	if (!ThrownBottle)
+		return;
+	ThrownBottle->flags &= ~(section_data_terminate_here | section_data_notreal);
+	ThrownBottle = 0;
 }
 
 static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
@@ -1039,6 +1066,8 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if (!ThirdPersonBody || !ThirdPersonGhost.HModelController.section_data)
 		return;
 	npcBody = (ThirdPersonBodyKind == TPB_NpcWeapon);
+	if (ThrownBottle && !(ThirdPersonView && ThirdPersonFire))
+		RestoreThrownBottle();
 	if (PlayAsAndroidPlayer && AndroidHandsLost)
 		HideAndroidArmSections(ThirdPersonGhost.HModelController.section_data, AndroidHandsLost);
 	if (PlayAsAndroidPlayer && playerStatusPtr->SelectedWeaponSlot < MAX_NO_OF_WEAPON_SLOTS)
@@ -1075,6 +1104,7 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 				int crouched = (playerStatusPtr->ShapeState != PMph_Standing);
 				int npcBody = (ThirdPersonBodyKind == TPB_NpcWeapon);
 				ThirdPersonDeathPlayed = 1;
+				Remove_Delta_Sequence(&ThirdPersonGhost.HModelController, "HitDelta");
 				if (AvP.PlayerType == I_Predator)
 				{
 					if (crouched)
@@ -1407,8 +1437,8 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	if ((ThirdPersonBodyKind == TPB_Marine || npcBody) && !ThirdPersonGesture && !firing)
 	{
 		static int lastHealth = -1;
-		if (lastHealth >= 0 && playerStatusPtr->Health < lastHealth && PlayMarineHit(crouched))
-			ThirdPersonGesture = 1;
+		if (lastHealth >= 0 && playerStatusPtr->Health < lastHealth)
+			PlayMarineHit(crouched);
 		lastHealth = playerStatusPtr->Health;
 	}
 
@@ -1933,27 +1963,53 @@ void InteriorType_Body()
 			UpdateThirdPersonBody(playerStatusPtr);
 			if (ThirdPersonView && playerStatusPtr->IsAlive)
 			{
+				/* Home/End pull the camera in and out, Insert/Delete raise and lower it.
+				   Both scale with the class's own distance so the queen and facehugger work too. */
+				static int camZoom = ONE_FIXED;
+				static int camLift = 0;
+				int back, up;
+
 				/* Behind and a little above the eyes, so the body and its weapon are in frame. */
 				if (PlayerNpcClass == PNPC_Queen)
 				{
-					eyeOffset.vz -= 16000;
-					eyeOffset.vy -= 3500;
+					back = 16000;
+					up = 3500;
 				}
 				else if (PlayerNpcClass == PNPC_Xenoborg)
 				{
-					eyeOffset.vz -= 6500;
-					eyeOffset.vy -= 900;
+					back = 6500;
+					up = 900;
 				}
 				else if (PlayerNpcClass == PNPC_Facehugger)
 				{
-					eyeOffset.vz -= 900;
-					eyeOffset.vy -= 80;
+					back = 900;
+					up = 80;
 				}
 				else
 				{
-					eyeOffset.vz -= 2800;
-					eyeOffset.vy -= 350;
+					back = 2800;
+					up = 350;
 				}
+
+				if (KeyboardInput[KEY_HOME])
+					camZoom -= NormalFrameTime;
+				if (KeyboardInput[KEY_END])
+					camZoom += NormalFrameTime;
+				if (KeyboardInput[KEY_INS])
+					camLift += NormalFrameTime >> 1;
+				if (KeyboardInput[KEY_DEL])
+					camLift -= NormalFrameTime >> 1;
+				if (camZoom < ONE_FIXED / 4)
+					camZoom = ONE_FIXED / 4;
+				if (camZoom > ONE_FIXED * 3)
+					camZoom = ONE_FIXED * 3;
+				if (camLift < -(ONE_FIXED / 2))
+					camLift = -(ONE_FIXED / 2);
+				if (camLift > ONE_FIXED)
+					camLift = ONE_FIXED;
+
+				eyeOffset.vz -= MUL_FIXED(back, camZoom);
+				eyeOffset.vy -= MUL_FIXED(up, camZoom) + MUL_FIXED(back, camLift);
 			}
 		}
 

@@ -268,6 +268,7 @@ STRATEGYBLOCK *GetTrophyTarget(SECTION_DATA **head_section_data);
 extern void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplier,VECTORCH* incoming);
 
 void UpdateWeaponStateMachine(void);
+static void TickShotgunPumpSounds(void);
 void HandleSpearImpact(VECTORCH *positionPtr, STRATEGYBLOCK *sbPtr, enum AMMO_ID AmmoID, VECTORCH *directionPtr, int multiple, SECTION_DATA *this_section_data);
 static void WeaponStateIdle(PLAYER_STATUS *playerStatusPtr,PLAYER_WEAPON_DATA *weaponPtr,TEMPLATE_WEAPON_DATA *twPtr, int justfiredp,int justfireds, int ps);
 static int RequestChangeOfWeapon(PLAYER_STATUS *playerStatusPtr,PLAYER_WEAPON_DATA *weaponPtr);
@@ -679,6 +680,8 @@ void UpdateWeaponStateMachine(void)
 	if (playerStatusPtr->MyFaceHugger) {
 		return;
 	}
+
+	TickShotgunPumpSounds();
 
 	CurrentGameStats_UsingWeapon(playerStatusPtr->SelectedWeaponSlot);
 
@@ -5411,6 +5414,75 @@ static void PlayShotgunFireSound(void)
 		Sound_Play(SID_SHOTGUN, "h");
 }
 
+/* The civilian shotgunner's pump clicks are keyframe sounds on its
+   PumpAction clip. The viewmodel's clip carries none, so queue those. */
+#define MAX_PUMP_SOUNDS 4
+static HIERARCHY_SOUND *PumpSound[MAX_PUMP_SOUNDS];
+static int PumpSoundDelay[MAX_PUMP_SOUNDS];
+static int PumpSoundCount = 0;
+
+static void CollectPumpSounds(SECTION *section, int sequenceId)
+{
+	int a;
+	if (!section)
+		return;
+	for (a = 0; a < section->num_sequences; a++)
+	{
+		SEQUENCE *seq = &section->sequence_array[a];
+		KEYFRAME_DATA *frame;
+		int at = 0, length;
+		if (seq->sequence_id != sequenceId || !seq->first_frame)
+			continue;
+		length = seq->Time > 0 ? seq->Time : ONE_FIXED;
+		for (frame = seq->first_frame; frame && PumpSoundCount < MAX_PUMP_SOUNDS; frame = frame->Next_Frame)
+		{
+			if (frame->frame_has_extended_data)
+			{
+				KEYFRAME_DATA_EXTENDED *ext = (KEYFRAME_DATA_EXTENDED *)frame;
+				if (ext->sound)
+				{
+					PumpSound[PumpSoundCount] = ext->sound;
+					PumpSoundDelay[PumpSoundCount] = MUL_FIXED(at, length);
+					PumpSoundCount++;
+				}
+			}
+			if (frame->last_frame)
+				break;
+			at += frame->Sequence_Length;
+		}
+		break;
+	}
+	if (section->Children)
+	{
+		SECTION **child;
+		for (child = section->Children; *child; child++)
+			CollectPumpSounds(*child, sequenceId);
+	}
+}
+
+static void QueueShotgunPumpSounds(void)
+{
+	PumpSoundCount = 0;
+	CollectPumpSounds(GetNamedHierarchyFromLibrary("hnpc_civvie", "male_shotgun"),
+		GetSequenceID((int)HMSQT_MarineStand, (int)MSSS_PumpAction));
+}
+
+static void TickShotgunPumpSounds(void)
+{
+	int i;
+	for (i = 0; i < PumpSoundCount; i++)
+	{
+		if (!PumpSound[i])
+			continue;
+		PumpSoundDelay[i] -= NormalFrameTime;
+		if (PumpSoundDelay[i] <= 0)
+		{
+			Sound_Play(PumpSound[i]->sound_index, "h");
+			PumpSound[i] = 0;
+		}
+	}
+}
+
 static int StartShotgunPump(void)
 {
 	int sub = -1;
@@ -5506,6 +5578,7 @@ int FireShotgun(PLAYER_WEAPON_DATA *weaponPtr)
 
 	CurrentGameStats_WeaponFired(PlayerStatusPtr->SelectedWeaponSlot, 1);
 	PlayShotgunFireSound();
+	QueueShotgunPumpSounds();
 	/* One pump, then back to the level aim. Leaving Playing set is what stuck the gun. */
 	if (!StartShotgunPump())
 		HoldShotgunReady();
