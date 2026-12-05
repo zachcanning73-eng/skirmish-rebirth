@@ -858,6 +858,59 @@ static int BuildThirdPersonHierarchy(SECTION *root, int sequence, int subSequenc
 	return 1;
 }
 
+/* The xenoborg NPC aims its head, arms and torso with these deltas. Timer 32767 is centred. */
+static void AddXenoborgDeltas(void)
+{
+	static const struct { const char *id; int sub; int active; } deltas[] = {
+		{ "HeadTilt", (int)XBSS_Head_Vertical_Delta, 1 },
+		{ "HeadPan", (int)XBSS_Head_Horizontal_Delta, 0 },
+		{ "LeftArmTilt", (int)XBSS_LeftArm_Vertical_Delta, 1 },
+		{ "LeftArmPan", (int)XBSS_LeftArm_Horizontal_Delta, 0 },
+		{ "RightArmTilt", (int)XBSS_RightArm_Vertical_Delta, 1 },
+		{ "RightArmPan", (int)XBSS_RightArm_Horizontal_Delta, 0 },
+		{ "TorsoTwist", (int)XBSS_Torso_Delta, 0 },
+	};
+	HMODELCONTROLLER *controller = &ThirdPersonGhost.HModelController;
+	int i;
+
+	for (i = 0; i < (int)(sizeof(deltas) / sizeof(deltas[0])); i++)
+	{
+		DELTA_CONTROLLER *delta;
+		if (!HModelSequence_Exists(controller, (int)HMSQT_Xenoborg, deltas[i].sub))
+			continue;
+		delta = Add_Delta_Sequence(controller, (char *)deltas[i].id, (int)HMSQT_Xenoborg, deltas[i].sub, 0);
+		if (!delta)
+			continue;
+		delta->timer = 32767;
+		delta->Active = deltas[i].active;
+		delta->Playing = 0;
+	}
+}
+
+/* Head and both guns follow the camera pitch, the way the NPC tracks a target. */
+static void UpdateXenoborgAimPose(void)
+{
+	static const char *tilts[3] = { "HeadTilt", "LeftArmTilt", "RightArmTilt" };
+	HMODELCONTROLLER *controller = &ThirdPersonGhost.HModelController;
+	int pitch = Global_VDB_Ptr ? Global_VDB_Ptr->VDB_Mat.mat23 : 0;
+	int timer = (pitch + 65536) >> 1;
+	int i;
+
+	if (timer < 0)
+		timer = 0;
+	if (timer > 65535)
+		timer = 65535;
+	for (i = 0; i < 3; i++)
+	{
+		DELTA_CONTROLLER *delta = Get_Delta_Sequence(controller, (char *)tilts[i]);
+		if (!delta)
+			continue;
+		delta->Active = 1;
+		delta->Playing = 0;
+		delta->timer = timer;
+	}
+}
+
 static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 {
 	int weapon;
@@ -972,6 +1025,8 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		ThirdPersonBodyKind = TPB_Creature;
 		ThirdPersonElevates = 0;
 	}
+	if (PlayerNpcClass == PNPC_Xenoborg)
+		AddXenoborgDeltas();
 
 	if (CivilianBody() && CivBodyPick > 0)
 	{
@@ -1011,6 +1066,9 @@ static void EnsureThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	ThirdPersonPanic = 0;
 	ThirdPersonGesture = 0;
 	ThirdPersonIdleTime = 0;
+	if (PlayerNpcClass == PNPC_Xenoborg
+		&& PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Power_Up, ONE_FIXED * 2, 0, 0))
+		ThirdPersonGesture = 1;
 	ThirdPersonBody->ObWorld = Player->ObStrategyBlock->DynPtr->Position;
 	ThirdPersonBody->ObMat = Player->ObMat;
 	ThirdPersonBody->ObEuler = Player->ObEuler;
@@ -1105,7 +1163,12 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 				int npcBody = (ThirdPersonBodyKind == TPB_NpcWeapon);
 				ThirdPersonDeathPlayed = 1;
 				Remove_Delta_Sequence(&ThirdPersonGhost.HModelController, "HitDelta");
-				if (AvP.PlayerType == I_Predator)
+				if (PlayerNpcClass == PNPC_Xenoborg)
+				{
+					if (!PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Standing_Death, -1, 0, 0))
+						PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Die_Forwards, -1, 0, 0);
+				}
+				else if (AvP.PlayerType == I_Predator)
 				{
 					if (crouched)
 						PlayThirdPersonIfExists((int)HMSQT_PredatorCrouch, (int)PCrSS_Dies_Standard, -1, 0, 0);
@@ -1149,6 +1212,8 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	controller = &ThirdPersonGhost.HModelController;
 	crouched = (playerStatusPtr->ShapeState != PMph_Standing);
 	UpdateMarineAimPose(crouched);
+	if (PlayerNpcClass == PNPC_Xenoborg)
+		UpdateXenoborgAimPose();
 
 	{
 		int reloading = (weaponPtr->CurrentState == WEAPONSTATE_RELOAD_PRIMARY
@@ -1334,14 +1399,7 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 		}
 		else if (PlayerNpcClass == PNPC_Xenoborg)
 		{
-			int sub = secondary ? (int)XBSS_Fire_Plasma : (int)XBSS_Fire_Bolter;
-			if (!HModelSequence_Exists(controller, (int)HMSQT_Xenoborg, sub))
-				sub = (int)XBSS_Fire_Bolter;
-			if (HModelSequence_Exists(controller, (int)HMSQT_Xenoborg, sub))
-			{
-				PlayThirdPersonSequence((int)HMSQT_Xenoborg, sub, -1, 0, 0);
-				ThirdPersonFire = 1;
-			}
+			/* The NPC fires its beams while it walks or stands. The arm deltas do the aiming. */
 		}
 		else if (AvP.PlayerType == I_Alien)
 		{
@@ -1516,8 +1574,24 @@ static void UpdateThirdPersonBody(PLAYER_STATUS *playerStatusPtr)
 	}
 	else if (PlayerNpcClass == PNPC_Xenoborg)
 	{
+		/* Same clips and speeds as the NPC: walk, turn on the spot, stand powered up. */
+		static int lastYaw = -1;
+		int yaw = dynPtr->OrientEuler.EulerY & 4095;
+		int turn = (lastYaw < 0) ? 0 : yaw - lastYaw;
+		lastYaw = yaw;
+		if (turn > 2048)
+			turn -= 4096;
+		if (turn < -2048)
+			turn += 4096;
+
 		if (moving)
-			PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Walking, ONE_FIXED, 1, backwards);
+			PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Walking, ONE_FIXED << 1, 1, backwards);
+		else if (turn > 4 && PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Turn_Right, ONE_FIXED << 1, 1, 0))
+		{
+		}
+		else if (turn < -4 && PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Turn_Left, ONE_FIXED << 1, 1, 0))
+		{
+		}
 		else if (!PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Powered_Up_Standard, ONE_FIXED, 1, 0))
 			PlayThirdPersonIfExists((int)HMSQT_Xenoborg, (int)XBSS_Powered_Down_Standard, ONE_FIXED, 1, 0);
 	}
