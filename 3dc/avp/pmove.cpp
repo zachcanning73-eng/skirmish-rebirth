@@ -1312,15 +1312,16 @@ void NetPlayerRespawn(STRATEGYBLOCK *sbPtr)
 	if (PlayerNpcClass == PNPC_Civilian
 		|| PlayerNpcClass == PNPC_CivilianPistol
 		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer)
+		|| PlayerNpcClass == PNPC_CivilianFlamer
+		|| PlayerNpcClass == PNPC_CivilianScavenger)
 		ChooseCivAppearance();
 	else if (AvP.PlayerType == I_Marine
 		&& !PlayAsAndroidPlayer
 		&& PlayerNpcClass != PNPC_Xenoborg)
 		ChooseMarineAppearance();
 
-	/* Turn on corpse. */
-	if (psPtr->MyCorpse) {
+	/* Turn on corpse. The xenoborg's would be a marine, so it stays hidden. */
+	if (psPtr->MyCorpse && PlayerNpcClass != PNPC_Xenoborg) {
 		if (psPtr->MyCorpse->SBdptr) {
 			psPtr->MyCorpse->SBdptr->ObFlags&=~ObFlag_NotVis;
 		}

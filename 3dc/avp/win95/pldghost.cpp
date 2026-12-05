@@ -1133,7 +1133,8 @@ static int LocalCivilian(void)
 	return PlayerNpcClass == PNPC_Civilian
 		|| PlayerNpcClass == PNPC_CivilianPistol
 		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer;
+		|| PlayerNpcClass == PNPC_CivilianFlamer
+		|| PlayerNpcClass == PNPC_CivilianScavenger;
 }
 
 /* Civilian deaths live on hnpc_civvie TEMPLATE, the same root the NPCs use. */
@@ -5217,7 +5218,8 @@ STRATEGYBLOCK *MakeNewCorpse()
 				if (PlayerNpcClass == PNPC_Civilian
 					|| PlayerNpcClass == PNPC_CivilianPistol
 					|| PlayerNpcClass == PNPC_CivilianMolotov
-					|| PlayerNpcClass == PNPC_CivilianFlamer)
+					|| PlayerNpcClass == PNPC_CivilianFlamer
+					|| PlayerNpcClass == PNPC_CivilianScavenger)
 				{
 					const char *bodyName = "male_shotgun";
 
@@ -5226,8 +5228,12 @@ STRATEGYBLOCK *MakeNewCorpse()
 						bodyName = "male_pistol";
 					else if (PlayerNpcClass == PNPC_CivilianMolotov)
 						bodyName = "male_bottle";
-					else if (PlayerNpcClass == PNPC_CivilianFlamer)
+					else if (PlayerNpcClass == PNPC_CivilianFlamer
+						|| (PlayerNpcClass == PNPC_CivilianScavenger && weapon == WEAPON_FLAMETHROWER))
 						bodyName = "male_flamer";
+					else if (PlayerNpcClass == PNPC_CivilianScavenger
+						&& (weapon == WEAPON_MARINE_PISTOL || weapon == WEAPON_TWO_PISTOLS || weapon == WEAPON_CUDGEL))
+						bodyName = "male_pistol";
 					root_section = GetNamedHierarchyFromLibrary("hnpc_civvie", bodyName);
 					if (!root_section)
 						root_section = GetNamedHierarchyFromLibrary("hnpc_civvie", "male_unarmed");

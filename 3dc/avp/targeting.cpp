@@ -161,9 +161,9 @@ void CalculateWhereGunIsPointing(TEMPLATE_WEAPON_DATA *twPtr, PLAYER_WEAPON_DATA
 	}
 
 	{
-		/* Panic spray stays in a cone around the crosshair. View-space z is the look axis. */
-		extern int PlayerPanicSpray;
-		if (PlayerPanicSpray)
+		/* Panicked shots stay in a cone around the crosshair. View-space z is the look axis. */
+		extern int PlayerPanicking;
+		if (PlayerPanicking)
 		{
 			GunMuzzleDirectionInVS.vx += (FastRandom() % 20001) - 10000;
 			GunMuzzleDirectionInVS.vy += (FastRandom() % 20001) - 10000;

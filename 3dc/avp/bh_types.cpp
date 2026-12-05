@@ -563,6 +563,24 @@ static NPC_DATA NpcDataList[I_NPC_End]= {
 			},
 		},
 	},
+	{
+		/* Playable civilians. NPC civilians keep their 20. */
+		I_NPC_CivilianPlayer,
+		{
+			100,	/* Health */
+			0,	/* Armour */
+			0, /* IsOnFire */
+			{
+				0,	/* Acid Resistant */
+				0,	/* Fire Resistant */
+				0,	/* Electric Resistant */
+				0,	/* Perfect Armour */
+				0,	/* Electric Sensitive */
+				1,	/* Combustability */
+				0,	/* Indestructable */
+			},
+		},
+	},
 };
 
 /* Interface Function! */

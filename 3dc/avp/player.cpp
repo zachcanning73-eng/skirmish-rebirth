@@ -47,8 +47,7 @@ int MarineBodyPick = 0;
 int MarineVoice = 0;
 int MarineVoicePitch = 0;
 int CivPanic = 0;
-int PlayerPanicSpray = 0;
-static int CivPanicCooldown = 0;
+int PlayerPanicking = 0;
 extern int CivilianVoiceForPick(int pick);
 extern int MarineVoiceForPick(int pick);
 extern int GetRandomHierarchyCollectionIndex(const char *rif_name);
@@ -152,6 +151,12 @@ void ApplySelectedSpecies(int species)
 			AvP.PlayerType = I_Marine;
 			PlayerNpcClass = PNPC_CivilianFlamer;
 			break;
+		case 21:
+			netGameData.myCharacterType = NGCT_Marine;
+			netGameData.myNextCharacterType = NGCT_Marine;
+			AvP.PlayerType = I_Marine;
+			PlayerNpcClass = PNPC_CivilianScavenger;
+			break;
 	}
 }
 
@@ -175,7 +180,8 @@ int NpcStatForPlayerClass(void)
 		case PNPC_CivilianPistol:
 		case PNPC_CivilianMolotov:
 		case PNPC_CivilianFlamer:
-			return I_NPC_Civilian;
+		case PNPC_CivilianScavenger:
+			return I_NPC_CivilianPlayer;
 		default:
 			return -1;
 	}
@@ -191,6 +197,7 @@ const char *PlayerClassBodyRif(void)
 		case PNPC_CivilianPistol:
 		case PNPC_CivilianMolotov:
 		case PNPC_CivilianFlamer:
+		case PNPC_CivilianScavenger:
 			return "hnpc_civvie.rif";
 		case PNPC_Predalien:
 			return "hnpcpred_alien.rif";
@@ -223,7 +230,8 @@ static int CivilianPlayer(void)
 	return PlayerNpcClass == PNPC_Civilian
 		|| PlayerNpcClass == PNPC_CivilianPistol
 		|| PlayerNpcClass == PNPC_CivilianMolotov
-		|| PlayerNpcClass == PNPC_CivilianFlamer;
+		|| PlayerNpcClass == PNPC_CivilianFlamer
+		|| PlayerNpcClass == PNPC_CivilianScavenger;
 }
 
 static int HumanMarinePlayer(void)
@@ -266,6 +274,7 @@ void ChooseMarineAppearance(void)
 	MarineBodyPick = pick;
 	MarineVoicePitch = (FastRandom() & 255) - 128;
 	MarineVoice = MarineVoiceForPick(MarineBodyPick);
+	PlayerPanicking = 0;
 }
 
 void ChooseCivAppearance(void)
@@ -282,21 +291,37 @@ void ChooseCivAppearance(void)
 	CivVoicePitch = (FastRandom() & 255) - 128;
 	CivVoice = CivilianVoiceForPick(CivBodyPick);
 	CivPanic = 0;
-	CivPanicCooldown = 0;
+	PlayerPanicking = 0;
 }
 
-/* P is the only panic trigger: scream, panic clip and a two-second spray. */
-static void ForceCivilianPanic(PLAYER_STATUS *playerStatusPtr)
+/* P toggles panic. Like the NPCs, a panicking player screams at random,
+   and switches to angry screams while shooting. */
+static void UpdatePlayerPanic(PLAYER_STATUS *playerStatusPtr, PLAYER_WEAPON_DATA *weaponPtr)
 {
 	extern unsigned char DebouncedKeyboardInput[];
+	static int screamTimer = 0;
+	int firing;
 
-	if (!DebouncedKeyboardInput[KEY_P] || CivPanic || PlayerPanicSpray)
+	if (DebouncedKeyboardInput[KEY_P])
+	{
+		PlayerPanicking = !PlayerPanicking;
+		CivPanic = PlayerPanicking ? 2 : 0;
+		screamTimer = 0;
+	}
+	if (!PlayerPanicking)
 		return;
-	CivPanic = 2;
-	CivPanicCooldown = ONE_FIXED * 6;
-	PlayerPanicSpray = ONE_FIXED * 2;
-	if (playerStatusPtr->soundHandle == SOUND_NOACTIVEINDEX)
-		PlayerMarineScream(SC_Panic, 0, &playerStatusPtr->soundHandle);
+
+	firing = playerStatusPtr->Mvt_InputRequests.Flags.Rqst_FirePrimaryWeapon
+		|| weaponPtr->CurrentState == WEAPONSTATE_FIRING_PRIMARY
+		|| weaponPtr->CurrentState == WEAPONSTATE_RECOIL_PRIMARY;
+	screamTimer -= NormalFrameTime;
+	if (screamTimer > 0 || playerStatusPtr->soundHandle != SOUND_NOACTIVEINDEX)
+		return;
+	PlayerMarineScream(firing ? SC_Angry : SC_Panic, 0, &playerStatusPtr->soundHandle);
+	if (firing)
+		screamTimer = (ONE_FIXED >> 1) + (FastRandom() % ONE_FIXED);
+	else
+		screamTimer = ONE_FIXED + (FastRandom() % (ONE_FIXED * 3));
 }
 
 /*KJL****************************************************************************************
@@ -434,12 +459,9 @@ void InitPlayer(STRATEGYBLOCK* sbPtr, int sb_type)
 					PlayerType = I_NPC_Android;
 					break;
 				}
-				if (PlayerNpcClass == PNPC_Civilian
-					|| PlayerNpcClass == PNPC_CivilianPistol
-					|| PlayerNpcClass == PNPC_CivilianMolotov
-					|| PlayerNpcClass == PNPC_CivilianFlamer)
+				if (CivilianPlayer())
 				{
-					PlayerType = I_NPC_Civilian;
+					PlayerType = I_NPC_CivilianPlayer;
 					break;
 				}
 				if (PlayerNpcClass == PNPC_Xenoborg)
@@ -818,20 +840,10 @@ void MaintainPlayer(void)
 	if ((CivilianPlayer() || HumanMarinePlayer()) && playerStatusPtr->IsAlive)
 	{
 		PLAYER_WEAPON_DATA *weaponPtr = &playerStatusPtr->WeaponSlot[playerStatusPtr->SelectedWeaponSlot];
-		if (CivPanicCooldown > 0)
-			CivPanicCooldown -= NormalFrameTime;
-		ForceCivilianPanic(playerStatusPtr);
-		if (PlayerPanicSpray > 0)
-		{
-			PlayerPanicSpray -= NormalFrameTime;
-			if (PlayerPanicSpray < 0)
-				PlayerPanicSpray = 0;
-			else if (weaponPtr->WeaponIDNumber != WEAPON_CUDGEL
-				&& PlayerNpcClass != PNPC_CivilianMolotov
-				&& weaponPtr->PrimaryRoundsRemaining > 0)
-				playerStatusPtr->Mvt_InputRequests.Flags.Rqst_FirePrimaryWeapon = 1;
-		}
+		UpdatePlayerPanic(playerStatusPtr, weaponPtr);
 	}
+	else
+		PlayerPanicking = 0;
 
 	DoPlayerCloakingSystem();/* Patrick 22/8/97 : Cloaking stuff */
 	//	HandlePredatorVisionModes();
@@ -1457,7 +1469,9 @@ static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incomin
 		}
 		case I_Marine:
 		{
-			if (!PlayAsAndroidPlayer)
+			if (PlayerNpcClass == PNPC_Xenoborg)
+				Sound_Play(SID_SENTRYGUNDEST,"d",&dynPtr->Position);
+			else if (!PlayAsAndroidPlayer)
 			{
 				if (damage->Id==AMMO_FACEHUGGER) {
 					PlayerMarineScream(SC_Facehugged,0,NULL);

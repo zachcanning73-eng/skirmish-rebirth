@@ -404,6 +404,7 @@ typedef enum
 	I_PC_Alien_MaxStats,
 	I_NPC_SentryGun,
 	I_NPC_Android,
+	I_NPC_CivilianPlayer,
 	I_NPC_End,
 } NPC_TYPES;
 
