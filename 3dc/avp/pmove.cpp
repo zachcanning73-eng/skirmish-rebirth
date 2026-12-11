@@ -1328,6 +1328,10 @@ void NetPlayerRespawn(STRATEGYBLOCK *sbPtr)
 			psPtr->MyCorpse->SBdptr->ObFlags&=~ObFlag_NotVis;
 		}
 	}
+	{
+		extern void StopPlayerBurnRun(void);
+		StopPlayerBurnRun();
+	}
 	psPtr->MyCorpse=NULL;
 	DeInitialisePlayer();
 	/* When you're going to respawn... you might change */

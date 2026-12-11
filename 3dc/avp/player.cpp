@@ -37,6 +37,8 @@ so player.c is looking a bit bare at the moment. */
 #include "bh_ais.h"
 #include "bh_marine.h"
 #include "bh_predator.h"
+#include "bh_corpse.h"
+#include "sequences.h"
 #include <stdio.h>
 
 extern void NewOnScreenMessage(char *messagePtr);
@@ -556,6 +558,7 @@ void MaintainPlayer(void);
 void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplier,VECTORCH* incoming);
 static void CheckAndroidArm(void);
 static void PlayerIsDead(DAMAGE_PROFILE *damage,int multiplier,VECTORCH* incoming);
+static void UpdateBurnRun(void);
 
 extern int LightIntensityAtPoint(VECTORCH *pointPtr);
 extern SECTION * GetNamedHierarchyFromLibrary(const char * rif_name, const char * hier_name);
@@ -999,6 +1002,7 @@ void MaintainPlayer(void)
 	UpdateClassPicker();
 	if (playerStatusPtr->IsAlive)
 		UpdateNpcSpawner();
+	UpdateBurnRun();
 
 	if (ShowAdj)
 	{
@@ -1634,11 +1638,108 @@ void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplie
 	}
 }
 
+/* Burned to death in third person: the corpse runs around on fire like the NPCs
+   (MM_RunAroundOnFire) before it plays its burning death. */
+static int BurnRunTimer = 0;
+static int BurnRunTurnTimer = 0;
+static int BurnRunScream = SOUND_NOACTIVEINDEX;
+static STRATEGYBLOCK *BurnRunCorpse = NULL;
+#define BURN_RUN_SPEED (MARINE_NEAR_SPEED>>1)
+
+static void BurnRunFinish(void)
+{
+	STRATEGYBLOCK *corpse = BurnRunCorpse;
+	BurnRunTimer = 0;
+	BurnRunCorpse = NULL;
+	if (!corpse || !corpse->DynPtr || !corpse->SBdataptr)
+		return;
+	corpse->DynPtr->LinVelocity.vx = corpse->DynPtr->LinVelocity.vy = corpse->DynPtr->LinVelocity.vz = 0;
+	{
+		NETCORPSEDATABLOCK *corpseData = (NETCORPSEDATABLOCK *)corpse->SBdataptr;
+		DEATH_DATA *death = corpseData->This_Death;
+		if (death)
+			InitHModelTweening(&corpseData->HModelController, ONE_FIXED >> 3,
+				death->Sequence_Type, death->Sub_Sequence, death->Sequence_Length, 0);
+	}
+}
+
+/* Respawning drops the corpse pointer, so stop it here or it keeps running. */
+void StopPlayerBurnRun(void)
+{
+	if (BurnRunTimer > 0)
+		BurnRunFinish();
+}
+
+static void StartBurnRun(STRATEGYBLOCK *corpse)
+{
+	NETCORPSEDATABLOCK *corpseData;
+	if (!corpse || !corpse->DynPtr || !corpse->SBdataptr)
+		return;
+	corpseData = (NETCORPSEDATABLOCK *)corpse->SBdataptr;
+	/* Burning deaths convert the corpse to the template, which carries the run. */
+	if (!HModelSequence_Exists(&corpseData->HModelController, (int)HMSQT_MarineRun, (int)MRSS_Tem_Run_On_Fire))
+		return;
+	InitHModelTweening(&corpseData->HModelController, ONE_FIXED >> 3,
+		(int)HMSQT_MarineRun, (int)MRSS_Tem_Run_On_Fire, ONE_FIXED, 1);
+	corpse->SBDamageBlock.IsOnFire = 1;
+	BurnRunCorpse = corpse;
+	BurnRunTimer = 3 * ONE_FIXED + (FastRandom() % ONE_FIXED);
+	BurnRunTurnTimer = 0;
+}
+
+static void UpdateBurnRun(void)
+{
+	STRATEGYBLOCK *corpse = BurnRunCorpse;
+	PLAYER_STATUS *playerStatusPtr = (PLAYER_STATUS *)(Player->ObStrategyBlock->SBdataptr);
+	DYNAMICSBLOCK *dynPtr;
+	int moved;
+
+	if (BurnRunTimer <= 0)
+		return;
+	if (!corpse || playerStatusPtr->MyCorpse != corpse || playerStatusPtr->IsAlive)
+	{
+		BurnRunFinish();
+		return;
+	}
+	BurnRunTimer -= NormalFrameTime;
+	if (BurnRunTimer <= 0)
+	{
+		BurnRunFinish();
+		return;
+	}
+
+	dynPtr = corpse->DynPtr;
+	corpse->SBDamageBlock.IsOnFire = 1;
+	moved = Approximate3dMagnitude(&dynPtr->LinVelocity) > 0
+		&& (dynPtr->Position.vx != dynPtr->PrevPosition.vx || dynPtr->Position.vz != dynPtr->PrevPosition.vz);
+
+	/* Like the NPC: a new random heading every second or so, and on hitting a wall. */
+	BurnRunTurnTimer -= NormalFrameTime;
+	if (BurnRunTurnTimer <= 0 || !moved)
+	{
+		dynPtr->OrientEuler.EulerX = 0;
+		dynPtr->OrientEuler.EulerY = FastRandom() & 4095;
+		dynPtr->OrientEuler.EulerZ = 0;
+		CreateEulerMatrix(&dynPtr->OrientEuler, &dynPtr->OrientMat);
+		TransposeMatrixCH(&dynPtr->OrientMat);
+		BurnRunTurnTimer = (ONE_FIXED >> 1) + (FastRandom() % ONE_FIXED);
+	}
+	dynPtr->LinVelocity.vx = MUL_FIXED(dynPtr->OrientMat.mat31, BURN_RUN_SPEED);
+	dynPtr->LinVelocity.vz = MUL_FIXED(dynPtr->OrientMat.mat33, BURN_RUN_SPEED);
+
+	if (BurnRunScream == SOUND_NOACTIVEINDEX)
+		PlayerMarineScream(SC_OnFire, 0, &BurnRunScream);
+}
+
 static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incoming)
 {
 	STRATEGYBLOCK *sbPtr = Player->ObStrategyBlock;
 	PLAYER_STATUS *playerStatusPtr= (PLAYER_STATUS *) (sbPtr->SBdataptr);
 	DYNAMICSBLOCK *dynPtr = sbPtr->DynPtr;
+	extern int ThirdPersonView;
+	int burnRun = ThirdPersonView && AvP.Network != I_No_Network
+		&& AvP.PlayerType == I_Marine && PlayerNpcClass != PNPC_Xenoborg && !PlayAsAndroidPlayer
+		&& damage && damage->Fire > 0 && playerStatusPtr->fireTimer > 0;
 
 	/* Stop pred hud sound. */
 	if(predHUDSoundHandle != SOUND_NOACTIVEINDEX) {
@@ -1668,6 +1769,8 @@ static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incomin
 			{
 				if (damage->Id==AMMO_FACEHUGGER) {
 					PlayerMarineScream(SC_Facehugged,0,NULL);
+				} else if (burnRun) {
+					PlayerMarineScream(SC_OnFire,0,&BurnRunScream);
 				} else {
 					PlayerMarineScream(SC_Death,0,NULL);
 				}
@@ -1862,6 +1965,8 @@ static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incomin
 			ApplyCorpseDeathAnim(playerStatusPtr->MyCorpse,deathId);
 			//tell everyone else about the chosen death
 			AddNetMsg_PlayerDeathAnim(deathId,*(int*)&playerStatusPtr->MyCorpse->SBname[4]);
+			if (burnRun)
+				StartBurnRun(playerStatusPtr->MyCorpse);
 		}
 
 //		if(AvP.Network==I_Host) DoNetScoresForHostDeath();

@@ -1445,6 +1445,8 @@ static VOLUMETRIC_EXPLOSION* AllocateVolumetricExplosion(void)
 	return explosionPtr;
 }
 
+int MakingPlayerParticles = 0;
+
 void MakeParticle(VECTORCH *positionPtr, VECTORCH *velocityPtr, enum PARTICLE_ID particleID)
 {
 	PARTICLE *particlePtr;
@@ -1462,6 +1464,7 @@ void MakeParticle(VECTORCH *positionPtr, VECTORCH *velocityPtr, enum PARTICLE_ID
 		particlePtr->Velocity = *velocityPtr;
 		
 		particlePtr->ParticleID = particleID;
+		particlePtr->FromPlayer = MakingPlayerParticles != 0;
 
 		particlePtr->Colour = RGBALIGHT_MAKE
 							  (
