@@ -6703,9 +6703,15 @@ int PlayerFireFlameThrower(PLAYER_WEAPON_DATA *weaponPtr)
 
 	extern VECTORCH PlayerShotOrigin;
 	extern int PlayerShotOriginValid;
+	extern int MakingPlayerParticles;
+	MakingPlayerParticles = 1;
 	if (PlayerShotOriginValid) {
+		/* Third person: from the chest toward the crosshair point, not parallel to the camera. */
 		VECTORCH null_vec={0,0,0};
-		FireFlameThrower(&PlayerShotOrigin,&null_vec,&PlayersWeapon.ObMat,0, &Flamethrower_Timer);
+		VECTORCH aimDir = GunMuzzleDirectionInWS;
+		MATRIXCH aimMat;
+		MakeMatrixFromDirection(&aimDir, &aimMat);
+		FireFlameThrower(&PlayerShotOrigin,&null_vec,&aimMat,0, &Flamethrower_Timer);
 	} else if ((PWMFSDP)&&(PlayersTarget.Distance>2500)) {	//Was 1700
 		VECTORCH null_vec={0,0,0};
 	
@@ -6761,6 +6767,7 @@ int PlayerFireFlameThrower(PLAYER_WEAPON_DATA *weaponPtr)
 		FireFlameThrower(&Firing_Position,&null_vec,&PlayersWeapon.ObMat,0, &Flamethrower_Timer);
 		#endif
 	}
+	MakingPlayerParticles = 0;
 
 	return 1;
 }

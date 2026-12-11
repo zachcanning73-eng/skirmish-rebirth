@@ -5925,7 +5925,9 @@ int ParticleDynamics(PARTICLE *particlePtr, VECTORCH *obstacleNormalPtr, int *mo
 				       ||particlePtr->ParticleID==PARTICLE_MOLOTOVFLAME)
 				{
 					BOOL ignoreDamage = FALSE;
-					if ((dispPtr==Player)||(dispPtr->HModelControlBlock))
+					if (dispPtr==Player && particlePtr->FromPlayer)
+						ignoreDamage = TRUE;
+					else if ((dispPtr==Player)||(dispPtr->HModelControlBlock))
 					{
 				
 						if(AvP.Network != I_No_Network)

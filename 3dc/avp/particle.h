@@ -108,6 +108,9 @@ typedef struct
 
 	unsigned int Size;
 
+	/* The player's own flamethrower. In third person it starts inside the player's box. */
+	bool FromPlayer;
+
 } PARTICLE;
 
 typedef struct
