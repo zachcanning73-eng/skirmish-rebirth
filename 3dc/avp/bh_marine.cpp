@@ -248,6 +248,156 @@ int Marine_Skill=20000;
 int Marine_Increased_Skill=131072;
 int Marine_Terminal_Velocity=20000;
 
+static STRATEGYBLOCK *MarineFocusTarget = NULL;
+static char MarineFocusName[SB_NAME_LENGTH];
+
+static void MarineRollPersonality(MARINE_STATUS_BLOCK *marine)
+{
+	int roll;
+
+	if (!marine || !marine->My_Weapon || marine->My_Weapon->Android)
+		return;
+
+	if (marine->My_Weapon->ARealMarine)
+	{
+		marine->Skill += (int)((unsigned int)FastRandom() % 8001u) - 2000;
+		if (marine->Skill < 12000)
+			marine->Skill = 12000;
+		marine->Courage = ONE_FIXED + (int)((unsigned int)FastRandom() % 16001u) - 4000;
+	}
+	else
+	{
+		roll = FastRandom() & 65535;
+		if (roll < 12000)
+		{
+			/* Brave civilian: holds, and can shoot. */
+			marine->Courage = ONE_FIXED + (ONE_FIXED >> 1) + (int)((unsigned int)FastRandom() % 18001u);
+			marine->Skill = 28000 + (int)((unsigned int)FastRandom() % 22001u);
+		}
+		else if (roll < 22000)
+		{
+			marine->Courage = 18000 + (int)((unsigned int)FastRandom() % 14001u);
+			marine->Skill = 5000 + (int)((unsigned int)FastRandom() % 8001u);
+		}
+		else
+		{
+			marine->Courage = (ONE_FIXED >> 1) + (int)((unsigned int)FastRandom() % 22001u);
+			marine->Skill = 7000 + (int)((unsigned int)FastRandom() % 12001u);
+		}
+	}
+
+	if (marine->Courage < 8000)
+		marine->Courage = 8000;
+	if (marine->Courage > (ONE_FIXED << 1))
+		marine->Courage = (ONE_FIXED << 1);
+}
+
+static int MarineIsAlly(STRATEGYBLOCK *candidate)
+{
+	if (!candidate)
+		return 0;
+	switch (candidate->I_SBtype)
+	{
+		case I_BehaviourMarine:
+			return 1;
+		case I_BehaviourMarinePlayer:
+			if (Observer)
+				return 0;
+			if (AvP.PlayerType != I_Marine)
+				return 0;
+			if (Config_GetBool("[Gameplay]", "NPCMarinesHostileToMarinePlayer", false))
+				return 0;
+			return 1;
+		case I_BehaviourDummy:
+		{
+			DUMMY_STATUS_BLOCK *dummy = (DUMMY_STATUS_BLOCK *)candidate->SBdataptr;
+			return dummy && dummy->PlayerType == I_Marine;
+		}
+		default:
+			return 0;
+	}
+}
+
+static int MarineCountNearbySteadyAllies(STRATEGYBLOCK *me)
+{
+	int i;
+	int n = 0;
+	VECTORCH *pos;
+
+	if (!me || !me->DynPtr)
+		return 0;
+	pos = &me->DynPtr->Position;
+	for (i = 0; i < NumActiveStBlocks; i++)
+	{
+		STRATEGYBLOCK *sb = ActiveStBlockList[i];
+		MARINE_STATUS_BLOCK *ally;
+		VECTORCH offset;
+		if (!sb || sb == me || sb->I_SBtype != I_BehaviourMarine || !sb->DynPtr)
+			continue;
+		if (NPC_IsDead(sb))
+			continue;
+		ally = (MARINE_STATUS_BLOCK *)sb->SBdataptr;
+		if (!ally)
+			continue;
+		if (ally->behaviourState == MBS_Retreating
+			|| ally->behaviourState == MBS_PanicFire
+			|| ally->behaviourState == MBS_Dying)
+			continue;
+		offset.vx = pos->vx - sb->DynPtr->Position.vx;
+		offset.vy = pos->vy - sb->DynPtr->Position.vy;
+		offset.vz = pos->vz - sb->DynPtr->Position.vz;
+		if (Approximate3dMagnitude(&offset) < 14000)
+			n++;
+	}
+	return n;
+}
+
+static int MarineThreatBias(STRATEGYBLOCK *candidate)
+{
+	if (!candidate)
+		return 0;
+	switch (candidate->I_SBtype)
+	{
+		case I_BehaviourQueenAlien: return 40000;
+		case I_BehaviourXenoborg: return 35000;
+		case I_BehaviourPredator: return 30000;
+		case I_BehaviourAlienPlayer:
+		case I_BehaviourPredatorPlayer: return 25000;
+		case I_BehaviourAlien: return 12000;
+		case I_BehaviourFaceHugger: return 8000;
+		default: return 0;
+	}
+}
+
+static int MarineFriendlyInLineOfFire(STRATEGYBLOCK *me, STRATEGYBLOCK *target)
+{
+	VECTORCH muzzle;
+	VECTORCH aim;
+	VECTORCH dir;
+	MARINE_STATUS_BLOCK *marine;
+
+	if (!me || !target || !me->SBdptr || !target->DynPtr)
+		return 0;
+	marine = (MARINE_STATUS_BLOCK *)me->SBdataptr;
+	if (!marine)
+		return 0;
+	if (marine->My_Gunflash_Section)
+		muzzle = marine->My_Gunflash_Section->World_Offset;
+	else
+		muzzle = me->DynPtr->Position;
+	NPCGetTargetPosition(&aim, target);
+	dir.vx = aim.vx - muzzle.vx;
+	dir.vy = aim.vy - muzzle.vy;
+	dir.vz = aim.vz - muzzle.vz;
+	if (dir.vx == 0 && dir.vy == 0 && dir.vz == 0)
+		return 0;
+	Normalise(&dir);
+	FindPolygonInLineOfSight(&dir, &muzzle, 0, me->SBdptr);
+	if (LOS_ObjectHitPtr && LOS_ObjectHitPtr->ObStrategyBlock)
+		return MarineIsAlly(LOS_ObjectHitPtr->ObStrategyBlock);
+	return 0;
+}
+
 /* Console Variables */
 
 MARINE_WEAPON_DATA NPC_Marine_Weapons[] = {
@@ -991,6 +1141,9 @@ void InitSquad(void)
 
 	NpcSquad.Squad_Delta_Morale=0;
 	NpcSquad.Nextframe_Squad_Delta_Morale=0;
+
+	MarineFocusTarget = NULL;
+	COPY_NAME(MarineFocusName, Null_Name);
 }
 
 void DoSquad(void)
@@ -1028,10 +1181,16 @@ void DoSquad(void)
 	NpcSquad.Squad_Delta_Morale=NpcSquad.Nextframe_Squad_Delta_Morale;
 	NpcSquad.Nextframe_Squad_Delta_Morale=0;
 
-	/* Update morale. */
-	NpcSquad.Nextframe_Squad_Delta_Morale+=MUL_FIXED(NormalFrameTime,(NpcSquad.NearUnpanickedMarines*50));
-	NpcSquad.Nextframe_Squad_Delta_Morale-=MUL_FIXED(NormalFrameTime,(NpcSquad.NearPanickedMarines*1000));
-	NpcSquad.Nextframe_Squad_Delta_Morale-=MUL_FIXED(NormalFrameTime,(NpcSquad.NearBurningMarines*3000));
+	/* Update morale. Nearby steady marines calm the squad; panic still spreads, but less. */
+	NpcSquad.Nextframe_Squad_Delta_Morale+=MUL_FIXED(NormalFrameTime,(NpcSquad.NearUnpanickedMarines*400));
+	NpcSquad.Nextframe_Squad_Delta_Morale-=MUL_FIXED(NormalFrameTime,(NpcSquad.NearPanickedMarines*400));
+	NpcSquad.Nextframe_Squad_Delta_Morale-=MUL_FIXED(NormalFrameTime,(NpcSquad.NearBurningMarines*2000));
+
+	if (MarineFocusTarget && Validate_Target(MarineFocusTarget, MarineFocusName)==0)
+	{
+		MarineFocusTarget = NULL;
+		COPY_NAME(MarineFocusName, Null_Name);
+	}
 
 	if (TERROR_MODE) {
 		NpcSquad.Nextframe_Squad_Delta_Morale=-100000000;
@@ -1476,6 +1635,7 @@ void CreateMarineBot(VECTORCH *Position, int weapon)
 			sbPtr->SBDamageBlock.Armour=NpcData->StartingStats.Armour<<ONE_FIXED_SHIFT;
 			sbPtr->SBDamageBlock.SB_H_flags=NpcData->StartingStats.SB_H_flags;
 		}
+		MarineRollPersonality(marineStatus);
 
 		{
 			const MOVEMENT_DATA *movementData;
@@ -1778,6 +1938,7 @@ void InitMarineBehaviour(void* bhdata, STRATEGYBLOCK *sbPtr)
 		if (toolsData->Mission==MM_NonCom) {
 			marineStatus->My_Weapon=GetThisNPCMarineWeapon(MNPCW_MUnarmed);
 		}
+		MarineRollPersonality(marineStatus);
 
 		if (marineStatus->My_Weapon->id==MNPCW_MPistol) {
 			/* Special case for pistols? */
@@ -2132,6 +2293,7 @@ void CreateMarineDynamic(STRATEGYBLOCK *Generator, MARINE_NPC_WEAPONS weapon_for
 			sbPtr->SBDamageBlock.Armour=NpcData->StartingStats.Armour<<ONE_FIXED_SHIFT;
 			sbPtr->SBDamageBlock.SB_H_flags=NpcData->StartingStats.SB_H_flags;
 		}
+		MarineRollPersonality(marineStatus);
 
 		{
 			const MOVEMENT_DATA *movementData;
@@ -11038,6 +11200,18 @@ static STATE_RETURN_CONDITION Execute_MNS_DischargeLOSWeapon(STRATEGYBLOCK *sbPt
 		}
 	}
 
+	if (marineStatusPointer->Target && MarineFriendlyInLineOfFire(sbPtr, marineStatusPointer->Target))
+	{
+		EndMarineMuzzleFlash(sbPtr);
+		marineStatusPointer->lastroundhit=0;
+		marineStatusPointer->lasthitsection=NULL;
+		marineStatusPointer->obstruction.environment=0;
+		marineStatusPointer->obstruction.destructableObject=0;
+		marineStatusPointer->obstruction.otherCharacter=1;
+		marineStatusPointer->obstruction.anySingleObstruction=1;
+		return(SRC_Request_Avoidance);
+	}
+
 	DischargeLOSWeapon_Core(sbPtr);
 
 	if (marineStatusPointer->Target==NULL) {
@@ -11350,14 +11524,13 @@ STRATEGYBLOCK *Marine_GetNewTarget(VECTORCH *marinepos, STRATEGYBLOCK *me)
 {
 	int neardist, newblip;
 	STRATEGYBLOCK *nearest;
-	#if 1
 	int a;
 	STRATEGYBLOCK *candidate;
-	#endif
 	MODULE *dmod;
 	MARINE_STATUS_BLOCK *marineStatusPointer;
 	int dist;
 	VECTORCH offset;
+	int bestscore;
 
 	LOCALASSERT(me);
 	marineStatusPointer = (MARINE_STATUS_BLOCK *)(me->SBdataptr);
@@ -11370,100 +11543,100 @@ STRATEGYBLOCK *Marine_GetNewTarget(VECTORCH *marinepos, STRATEGYBLOCK *me)
 	nearest=NULL;
 	neardist=ONE_FIXED;
 	newblip=0;
+	bestscore = -1000000000;
 
-	//#if ANARCHY
-	#if 1
-	for (a=0; a<NumActiveStBlocks; a++) {
-		candidate=ActiveStBlockList[a];
-
-		if (candidate!=me) {
-			if (candidate->DynPtr) {
-				/* Arc reject. */
-				MATRIXCH WtoL;
-
-				offset.vx=marinepos->vx-candidate->DynPtr->Position.vx;
-				offset.vy=marinepos->vy-candidate->DynPtr->Position.vy;
-				offset.vz=marinepos->vz-candidate->DynPtr->Position.vz;
-
-				WtoL=me->DynPtr->OrientMat;
-				TransposeMatrixCH(&WtoL);
-				RotateVector(&offset,&WtoL);
-
-				if (offset.vz<=0) {
-
-					/* It'll wheep, anyway. */
-					if (marineStatusPointer->mtracker_timer==0) {
-						#if 0
-						if (
-							(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-							||(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-							||(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-							) {
-						#else
-						if (ObjectShouldAppearOnMotionTracker(candidate)) {
-						#endif
-
-							dist=Approximate3dMagnitude(&offset);
-							if (dist<MOTIONTRACKER_RANGE) {
-								tracker_noise=2;
-							}
-						}
-					}
-
-					if (Marine_TargetFilter(candidate)) {
-
-						dist=Approximate3dMagnitude(&offset);
-
-						if (dist<neardist) {
-							/* Check visibility? */
-							if ((candidate->SBdptr)&&(me->SBdptr)) {
-								/* Near case. */
-								if ((!NPC_IsDead(candidate))
-									||(candidate->I_SBtype==I_BehaviourMarinePlayer)
-									||(candidate->I_SBtype==I_BehaviourDummy)) {
-									if ((MarineCanSeeObject(me,candidate))) {
-										nearest=candidate;
-										neardist=dist;
-									}
-								}
-							} else {
-								if ((!NPC_IsDead(candidate))
-									||(candidate->I_SBtype==I_BehaviourMarinePlayer)
-									||(candidate->I_SBtype==I_BehaviourDummy)) {
-									if ((IsModuleVisibleFromModule(dmod,candidate->containingModule))) {
-										nearest=candidate;
-										neardist=dist;
-									}
-								}
-							}
-
-							if (marineStatusPointer->mtracker_timer==0) {
-								/* Hey, the tracker's on. */
-								if (dist<MOTIONTRACKER_RANGE) {
-									#if 0
-									if (
-										(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-										||(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-										||(candidate->DynPtr->Position.vx!=candidate->DynPtr->PrevPosition.vx)
-										) {
-									#else
-									if (ObjectShouldAppearOnMotionTracker(candidate)) {
-									#endif
-										newblip=1;
-										marineStatusPointer->suspect_point=candidate->DynPtr->Position;
-										/* Set this to zero when you get a *new* suspicion. */
-										marineStatusPointer->previous_suspicion=0;
-										marineStatusPointer->using_squad_suspicion=0;
-									}
-								}
-							}
-						}
-					}
-				}
+	if (MarineFocusTarget && Validate_Target(MarineFocusTarget, MarineFocusName)
+		&& Marine_TargetFilter(MarineFocusTarget) && MarineFocusTarget->DynPtr)
+	{
+		offset.vx=marinepos->vx-MarineFocusTarget->DynPtr->Position.vx;
+		offset.vy=marinepos->vy-MarineFocusTarget->DynPtr->Position.vy;
+		offset.vz=marinepos->vz-MarineFocusTarget->DynPtr->Position.vz;
+		dist = Approximate3dMagnitude(&offset);
+		if (dist < 80000)
+		{
+			if ((MarineFocusTarget->SBdptr && me->SBdptr && MarineCanSeeObject(me, MarineFocusTarget))
+				|| (!MarineFocusTarget->SBdptr && IsModuleVisibleFromModule(dmod, MarineFocusTarget->containingModule)))
+			{
+				nearest = MarineFocusTarget;
+				neardist = dist;
+				bestscore = 100000 - neardist + MarineThreatBias(MarineFocusTarget) + 25000;
 			}
 		}
 	}
-	#endif
+
+	for (a=0; a<NumActiveStBlocks; a++) {
+		candidate=ActiveStBlockList[a];
+
+		if (candidate==me || !candidate->DynPtr)
+			continue;
+
+		{
+			MATRIXCH WtoL;
+
+			offset.vx=marinepos->vx-candidate->DynPtr->Position.vx;
+			offset.vy=marinepos->vy-candidate->DynPtr->Position.vy;
+			offset.vz=marinepos->vz-candidate->DynPtr->Position.vz;
+
+			WtoL=me->DynPtr->OrientMat;
+			TransposeMatrixCH(&WtoL);
+			RotateVector(&offset,&WtoL);
+
+			if (offset.vz>0)
+				continue;
+
+			if (marineStatusPointer->mtracker_timer==0
+				&& ObjectShouldAppearOnMotionTracker(candidate))
+			{
+				dist=Approximate3dMagnitude(&offset);
+				if (dist<MOTIONTRACKER_RANGE)
+					tracker_noise=2;
+			}
+
+			if (!Marine_TargetFilter(candidate))
+				continue;
+
+			dist=Approximate3dMagnitude(&offset);
+
+			{
+				int visible = 0;
+				int score;
+				if ((candidate->SBdptr)&&(me->SBdptr)) {
+					if ((!NPC_IsDead(candidate))
+						||(candidate->I_SBtype==I_BehaviourMarinePlayer)
+						||(candidate->I_SBtype==I_BehaviourDummy)) {
+						if (MarineCanSeeObject(me,candidate))
+							visible = 1;
+					}
+				} else {
+					if ((!NPC_IsDead(candidate))
+						||(candidate->I_SBtype==I_BehaviourMarinePlayer)
+						||(candidate->I_SBtype==I_BehaviourDummy)) {
+						if (IsModuleVisibleFromModule(dmod,candidate->containingModule))
+							visible = 1;
+					}
+				}
+				if (visible) {
+					score = 80000 - dist + MarineThreatBias(candidate);
+					if (candidate == MarineFocusTarget)
+						score += 25000;
+					if (score > bestscore) {
+						nearest=candidate;
+						neardist=dist;
+						bestscore=score;
+					}
+				}
+			}
+
+			if (marineStatusPointer->mtracker_timer==0 && dist<MOTIONTRACKER_RANGE
+				&& ObjectShouldAppearOnMotionTracker(candidate))
+			{
+				newblip=1;
+				marineStatusPointer->suspect_point=candidate->DynPtr->Position;
+				marineStatusPointer->previous_suspicion=0;
+				marineStatusPointer->using_squad_suspicion=0;
+			}
+		}
+	}
 
 	if (nearest==NULL) {
 		if (newblip) {
@@ -11473,22 +11646,25 @@ STRATEGYBLOCK *Marine_GetNewTarget(VECTORCH *marinepos, STRATEGYBLOCK *me)
 		}
 	} else {
 		PointAlert(2,&nearest->DynPtr->Position);
+		if (!MarineFocusTarget || Validate_Target(MarineFocusTarget, MarineFocusName)==0
+			|| MarineThreatBias(nearest) >= MarineThreatBias(MarineFocusTarget))
+		{
+			MarineFocusTarget = nearest;
+			COPY_NAME(MarineFocusName, nearest->SBname);
+		}
 	}
 
 	if (nearest) {
-		/* Must have seen them. */
 		marineStatusPointer->roundsForThisTarget=0;
 		marineStatusPointer->sawlastframe=1;
 
 		if (((marineStatusPointer->suspicious==0)&&((FastRandom()&65535)<16384))
 			||(neardist<((FastRandom()&4095)+1000))) {
-			/* Exhibit suprise? */
 			Marine_SurpriseSound(me);
 		}
 	}
 
 	return(nearest);
-
 }
 
 void FakeTrackerWheepGenerator(VECTORCH *marinepos, STRATEGYBLOCK *me) {
@@ -11858,9 +12034,11 @@ static int MarineRetreatsInTheFaceOfDanger(STRATEGYBLOCK *sbPtr)
 		case MM_LocalGuard:
 		case MM_Pathfinder:
 			{
-				if ((FastRandom()&65535)>marineStatusPointer->Courage) {
-					return(1);
-				} else {
+				{
+					int threshold = marineStatusPointer->Courage
+						+ MarineCountNearbySteadyAllies(sbPtr) * 14000;
+					if ((FastRandom() & 65535) > threshold)
+						return(1);
 					return(0);
 				}
 				break;

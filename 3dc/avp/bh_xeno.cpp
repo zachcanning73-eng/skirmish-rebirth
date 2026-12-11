@@ -205,6 +205,12 @@ void CreateXenoborg(VECTORCH *Position,int type)
 
 	sbPtr->maintainVisibility = 1;
 	sbPtr->containingModule = ModuleFromPosition(&(sbPtr->DynPtr->Position), (MODULE*)0);
+	if (!sbPtr->containingModule)
+	{
+		RemoveBehaviourStrategy(sbPtr);
+		NewOnScreenMessage("FAILED TO CREATE BOT: MODULE CONTAINMENT FAILURE");
+		return;
+	}
 
 	/* create, initialise and attach an alien data block */
 	sbPtr->SBdataptr = (void *)AllocateMem(sizeof(XENO_STATUS_BLOCK));

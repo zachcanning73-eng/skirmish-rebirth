@@ -2711,10 +2711,15 @@ static void InitialiseFlameThrowerBehaviour(void)
 extern void PredatorEnergyBoltBehaviour(STRATEGYBLOCK *sbPtr)
 {
 	DYNAMICSBLOCK *dynPtr = sbPtr->DynPtr;
-	COLLISIONREPORT *reportPtr = dynPtr->CollisionReportPtr;
+	COLLISIONREPORT *reportPtr;
     CASTER_BOLT_BEHAV_BLOCK *bbPtr = (CASTER_BOLT_BEHAV_BLOCK * ) sbPtr->SBdataptr;
 	STRATEGYBLOCK *victim;
 
+	if (!dynPtr || !bbPtr) {
+		return;
+	}
+
+	reportPtr = dynPtr->CollisionReportPtr;
 	victim=NULL;
 
 	if (bbPtr->damage.Impact) {
@@ -2761,7 +2766,7 @@ extern void PredatorEnergyBoltBehaviour(STRATEGYBLOCK *sbPtr)
 					SECTION_DATA *chest_section=0;
 					DISPLAYBLOCK *objectPtr = reportPtr->ObstacleSBPtr->SBdptr;
 
-					if(objectPtr)
+					if(objectPtr && objectPtr->HModelControlBlock && objectPtr->HModelControlBlock->section_data)
 					{
 						SECTION_DATA *firstSectionPtr;
 
@@ -2795,6 +2800,11 @@ extern void PredatorEnergyBoltBehaviour(STRATEGYBLOCK *sbPtr)
 						{
 							CauseDamageToObject(reportPtr->ObstacleSBPtr,&bbPtr->damage, ONE_FIXED,NULL);
 						}
+						victim=reportPtr->ObstacleSBPtr;
+					}
+					else if (objectPtr)
+					{
+						CauseDamageToObject(reportPtr->ObstacleSBPtr,&bbPtr->damage, ONE_FIXED,NULL);
 						victim=reportPtr->ObstacleSBPtr;
 					}
 
@@ -2871,8 +2881,10 @@ extern void PredatorEnergyBoltBehaviour(STRATEGYBLOCK *sbPtr)
 			direction.vx = dynPtr->LinVelocity.vx + dynPtr->LinImpulse.vx;
 			direction.vy = dynPtr->LinVelocity.vy + dynPtr->LinImpulse.vy;
 			direction.vz = dynPtr->LinVelocity.vz + dynPtr->LinImpulse.vz;
-			Normalise(&direction);
-			MakeMatrixFromDirection(&direction,&dynPtr->OrientMat);
+			if (direction.vx || direction.vy || direction.vz) {
+				Normalise(&direction);
+				MakeMatrixFromDirection(&direction,&dynPtr->OrientMat);
+			}
 		}
 		bbPtr->counter -= NormalFrameTime;
 	}

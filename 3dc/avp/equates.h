@@ -9,7 +9,7 @@
 
 #define MaxObjectLights 50			/* Sources attached to the object */
 
-#define maxlightblocks 100			/* This ought to be MORE than enough */
+#define maxlightblocks 512			/* This ought to be MORE than enough */
 
 #define MaxLightsPerObject 100	/* Sources lighting the object */
 

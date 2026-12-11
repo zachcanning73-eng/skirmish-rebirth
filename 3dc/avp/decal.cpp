@@ -28,8 +28,8 @@
 #include "renderStates.h"
 #include <assert.h>
 
-#define MAX_NO_OF_DECALS 1024
-#define MAX_NO_OF_FIXED_DECALS 1024
+#define MAX_NO_OF_DECALS 2048
+#define MAX_NO_OF_FIXED_DECALS 2048
 #define DECAL_Z_OFFSET 0
 
 THREE_LASER_DOT_DESC PredatorLaserTarget;

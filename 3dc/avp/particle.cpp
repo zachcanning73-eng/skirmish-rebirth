@@ -43,9 +43,9 @@
 
 #define RGBALIGHT_MAKE(r,g,b,a) RGBA_MAKE(r,g,b,a)
 
-#define MAX_NO_OF_PHEROMONE_TRAILS 500
-#define MAX_NO_OF_PARTICLES 5000
-#define MAX_NO_OF_EXPLOSIONS 10
+#define MAX_NO_OF_PHEROMONE_TRAILS 1500
+#define MAX_NO_OF_PARTICLES 12000
+#define MAX_NO_OF_EXPLOSIONS 48
 
 #define TRAIL_DECAY_SPEED (51*65536*5)
 
@@ -1450,6 +1450,25 @@ int MakingPlayerParticles = 0;
 void MakeParticle(VECTORCH *positionPtr, VECTORCH *velocityPtr, enum PARTICLE_ID particleID)
 {
 	PARTICLE *particlePtr;
+
+	if (EngineIsCrowded())
+	{
+		switch (particleID)
+		{
+			case PARTICLE_PLASMATRAIL:
+			case PARTICLE_IMPACTSMOKE:
+			case PARTICLE_FLARESMOKE:
+			case PARTICLE_BLACKSMOKE:
+			case PARTICLE_SMOKECLOUD:
+			case PARTICLE_ORANGE_SPARK:
+			case PARTICLE_ORANGE_PLASMA:
+			case PARTICLE_RICOCHET_SPARK:
+			case PARTICLE_SPARK:
+				return;
+			default:
+				break;
+		}
+	}
 
 	if ((particleID == PARTICLE_ALIEN_BLOOD) || (particleID == PARTICLE_PREDATOR_BLOOD) || (particleID == PARTICLE_HUMAN_BLOOD)|| (particleID == PARTICLE_ANDROID_BLOOD))
 		if (NumberOfBloodParticles>MAX_NO_OF_BLOOD_PARTICLES)
@@ -3330,9 +3349,9 @@ void DoFlareCorona(DISPLAYBLOCK *objectPtr)
 	}
 }
 
-#define MAX_RAINDROPS 1000
+#define MAX_RAINDROPS 2000
 static PARTICLE RainDropStorage[MAX_RAINDROPS];
-#define MAX_NO_OF_RIPPLES 100
+#define MAX_NO_OF_RIPPLES 250
 RIPPLE RippleStorage[MAX_NO_OF_RIPPLES];
 int ActiveRippleNumber;
 
@@ -4545,6 +4564,12 @@ void MakeFocusedExplosion(VECTORCH *originPtr, VECTORCH *blastPositionPtr, int n
 void MakePlasmaTrailParticles(DYNAMICSBLOCK *dynPtr, int number)
 {
 	VECTORCH disp;
+
+	if (!dynPtr || number < 1) {
+		return;
+	}
+	if (EngineIsCrowded() && number > 4)
+		number = 4;
 
 	disp.vx = dynPtr->Position.vx - dynPtr->PrevPosition.vx;
 	disp.vy = dynPtr->Position.vy - dynPtr->PrevPosition.vy;

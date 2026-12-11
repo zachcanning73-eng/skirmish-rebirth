@@ -192,7 +192,7 @@ extern void MakeFocusedExplosion(VECTORCH *originPtr, VECTORCH *blastPositionPtr
 extern void MakeElectricalExplosion(VECTORCH *positionPtr);
 
 
-#define MAX_NO_OF_BLOOD_PARTICLES 500
+#define MAX_NO_OF_BLOOD_PARTICLES 2000
 extern int NumberOfBloodParticles;
 
 #endif

@@ -91,22 +91,22 @@ typedef enum {
 
 
 /****************** BUFFER SIZES **********************/
-#define maxobjects 750
+#define maxobjects 2000
 extern int maxshapes;
-#define maxstblocks 1000
+#define maxstblocks 2500
 
-#define maxrotpts 10000
+#define maxrotpts 20000
 
 //tuning for morph sizes
-#define maxmorphPts 1024
+#define maxmorphPts 2048
 
-#define maxpolys 4000
+#define maxpolys 8000
 #define maxpolyptrs maxpolys
 #define maxpolypts 9			/* Translates as number of vectors */
 
 #define vsize 3					/* Scale for polygon vertex indices */
 
-#define MaxImages 400
+#define MaxImages 800
 
 /************** Some Shell and Loading Platform Compiler Options ******************/
 #define TestRiffLoaders TRUE
@@ -137,7 +137,7 @@ extern int maxshapes;
 
 /************** TEXTURE DEFINES*******************/
 
-#define maxTxAnimblocks	100
+#define maxTxAnimblocks	256
 
 /* Texture usage of the colour int */
 

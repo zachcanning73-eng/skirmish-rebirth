@@ -590,10 +590,13 @@ void CorpseBehaveFun(STRATEGYBLOCK *sbPtr)
 		}
 
 		/* Does the corpse that falls when not visible make no sound? */
-		ProveHModel_Far(&corpseDataPtr->HModelController,sbPtr);
+		if (!EngineIsCrowded())
+			ProveHModel_Far(&corpseDataPtr->HModelController,sbPtr);
 	}
 	
 	corpseDataPtr->timer-=NormalFrameTime;
+	if (EngineIsCrowded())
+		corpseDataPtr->timer-=NormalFrameTime * 3;
 	corpseDataPtr->validityTimer-=NormalFrameTime;
 	
 	/* May get decapitated whilst screaming... */

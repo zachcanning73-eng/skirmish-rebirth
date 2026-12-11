@@ -1941,7 +1941,7 @@ static void MovePlatformLift(STRATEGYBLOCK *sbPtr)
 						reportPtr->ObstacleNormal.vz = -obstacleNormal.vz;
 					}
 				}
-				if (obstacleSBPtr) //&& !(obstacleSBPtr->DynPtr->StopOnCollision))
+				if (obstacleSBPtr && obstacleSBPtr->DynPtr) //&& !(obstacleSBPtr->DynPtr->StopOnCollision))
 				 /* give obstacle a report too */
 				{
 					COLLISIONREPORT *reportPtr = AllocateCollisionReport(obstacleSBPtr->DynPtr);
@@ -2010,7 +2010,7 @@ static void MovePlatformLift(STRATEGYBLOCK *sbPtr)
 			}
 		}
 		
-		if (obstacleSBPtr) //&& !(obstacleSBPtr->DynPtr->StopOnCollision))
+		if (obstacleSBPtr && obstacleSBPtr->DynPtr) //&& !(obstacleSBPtr->DynPtr->StopOnCollision))
 		 /* give obstacle a report too */
 		{
 			COLLISIONREPORT *reportPtr = AllocateCollisionReport(obstacleSBPtr->DynPtr);

@@ -210,6 +210,10 @@ void CheckForVectorIntersectionWith3dObject(DISPLAYBLOCK *objectPtr, VECTORCH *v
 	{
 		SECTION_DATA *firstSectionPtr;
 	  	firstSectionPtr=objectPtr->HModelControlBlock->section_data;
+		if (!firstSectionPtr)
+		{
+			return;
+		}
 	  	LOCALASSERT(firstSectionPtr);
 		if ( !(
 			(objectPtr->ObWorld.vx<1000000 && objectPtr->ObWorld.vx>-1000000)
@@ -301,6 +305,10 @@ void FindPolygonInLineOfSight_TwoIgnores(VECTORCH *viewpointDirectionPtr, VECTOR
 			SECTION_DATA *firstSectionPtr;
 		  	firstSectionPtr=objectPtr->HModelControlBlock->section_data;
 
+			if (!firstSectionPtr)
+			{
+				continue;
+			}
 		  	LOCALASSERT(firstSectionPtr);
 			if ( !(
 				(objectPtr->ObWorld.vx<1000000 && objectPtr->ObWorld.vx>-1000000)
@@ -343,6 +351,10 @@ void CheckForRayIntersectionWithHierarchy(DISPLAYBLOCK *objectPtr, SECTION_DATA 
 	SECTION *sectionPtr;
 
 	/* LOS check. */
+	if (!sectionDataPtr || !sectionDataPtr->sempai)
+	{
+		return;
+	}
 
 	sectionPtr=sectionDataPtr->sempai;
 		
@@ -381,34 +393,18 @@ void CheckForRayIntersectionWithHierarchy(DISPLAYBLOCK *objectPtr, SECTION_DATA 
 		 &&	(dummy_displayblock.ObWorld.vy<1000000 && dummy_displayblock.ObWorld.vy>-1000000)
 		 &&	(dummy_displayblock.ObWorld.vz<1000000 && dummy_displayblock.ObWorld.vz>-1000000) 
 		 ) ) {
-	
-			LOGDXFMT(("Pre assertions check for having processed the section...\n"));
-			LOGDXFMT(("State of initialised flag: %x\n",(sectionDataPtr->flags&section_data_initialised)));
-			LOGDXFMT(("Name of section: %s\n",sectionDataPtr->sempai->Section_Name));
-			LOGDXFMT(("It was playing sequence: %d,%d\n",sectionDataPtr->my_controller->Sequence_Type,
-				sectionDataPtr->my_controller->Sub_Sequence));
-			LOGDXFMT(("ObWorld %d,%d,%d\n",dummy_displayblock.ObWorld.vx,dummy_displayblock.ObWorld.vy,dummy_displayblock.ObWorld.vz));
-
-			{
-				DYNAMICSBLOCK *dynPtr=objectPtr->ObStrategyBlock->DynPtr;
-				LOCALASSERT(dynPtr);
-				LOGDXFMT(("DynPtr->Position %d,%d,%d\n",dynPtr->Position.vx,dynPtr->Position.vy,dynPtr->Position.vz));
-			}
-
-			LOCALASSERT(sectionDataPtr->flags&section_data_initialised);
-			LOCALASSERT(dummy_displayblock.ObWorld.vx<1000000 && dummy_displayblock.ObWorld.vx>-1000000);
-			LOCALASSERT(dummy_displayblock.ObWorld.vy<1000000 && dummy_displayblock.ObWorld.vy>-1000000);
-			LOCALASSERT(dummy_displayblock.ObWorld.vz<1000000 && dummy_displayblock.ObWorld.vz>-1000000);
-			
+			/* Uninitialised hierarchy sections must not be traced. */
 		}
-		
-		CheckForRayIntersectionWithObject(&dummy_displayblock);
-		
-		if (LOS_ObjectHitPtr == &dummy_displayblock)
+		else
 		{
-			/* ah, we've hit this object */
-			LOS_ObjectHitPtr = objectPtr;
-			LOS_HModel_Section = sectionDataPtr;
+			CheckForRayIntersectionWithObject(&dummy_displayblock);
+		
+			if (LOS_ObjectHitPtr == &dummy_displayblock)
+			{
+				/* ah, we've hit this object */
+				LOS_ObjectHitPtr = objectPtr;
+				LOS_HModel_Section = sectionDataPtr;
+			}
 		}
 	}
 

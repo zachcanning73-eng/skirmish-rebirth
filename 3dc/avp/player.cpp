@@ -37,6 +37,7 @@ so player.c is looking a bit bare at the moment. */
 #include "bh_ais.h"
 #include "bh_marine.h"
 #include "bh_predator.h"
+#include "bh_alien.h"
 #include "bh_corpse.h"
 #include "sequences.h"
 #include <stdio.h>
@@ -350,6 +351,15 @@ void ApplyPendingPlayerClass(void)
 	MP_Species = PendingPlayerClass;
 	PendingPlayerClass = -1;
 	ClassPickerCursor = -1;
+}
+
+int PlayerAlienVoiceType(void)
+{
+	if (PlayerNpcClass == PNPC_Predalien)
+		return AT_Predalien;
+	if (PlayerNpcClass == PNPC_Praetorian)
+		return AT_Praetorian;
+	return AT_Standard;
 }
 
 int NpcStatForPlayerClass(void)
@@ -1254,7 +1264,7 @@ void MaintainPlayer(void)
 					#if 0
 					Sound_Play(SID_ALIEN_SCREAM,"de",&(Player->ObStrategyBlock->DynPtr->Position),&playerStatusPtr->soundHandle);
 					#else
-					PlayAlienSound(0,ASC_Taunt,0,&playerStatusPtr->soundHandle,&(Player->ObStrategyBlock->DynPtr->Position));
+					PlayAlienSound(PlayerAlienVoiceType(),ASC_Taunt,0,&playerStatusPtr->soundHandle,&(Player->ObStrategyBlock->DynPtr->Position));
 					if(AvP.Network!=I_No_Network) netGameData.myLastScream=ASC_Taunt;
 					#endif
 					TauntSoundPlayed=1;
@@ -1441,10 +1451,12 @@ void PlayerIsDamaged(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int multiplie
 						&&(damage->Electrical==0)
 						&&(damage->Acid==0)
 						) {
-						PlayAlienSound(0,ASC_PC_OnFire,pitch,&playerStatusPtr->soundHandle,NULL);
+						PlayAlienSound(PlayerAlienVoiceType(),ASC_PC_OnFire,pitch,&playerStatusPtr->soundHandle,NULL);
 						if(AvP.Network!=I_No_Network) netGameData.myLastScream=ASC_PC_OnFire;
 					} else {
-						PlayAlienSound(0,ASC_Scream_Hurt,pitch,&playerStatusPtr->soundHandle,NULL);
+						PlayAlienSound(PlayerAlienVoiceType(),ASC_Scream_Hurt,pitch,&playerStatusPtr->soundHandle,NULL);
+						if (PlayerNpcClass == PNPC_Predalien)
+							Sound_Play(SID_PRED_SNARL,"h");
 						if(AvP.Network!=I_No_Network) netGameData.myLastScream=ASC_Scream_Hurt;
 					}
 					break;
@@ -1758,7 +1770,9 @@ static void PlayerIsDead(DAMAGE_PROFILE* damage,int multiplier,VECTORCH* incomin
 	{
 		case I_Alien:
 		{
-			PlayAlienSound(0,ASC_Scream_Dying,0,NULL,NULL);
+			PlayAlienSound(PlayerAlienVoiceType(),ASC_Scream_Dying,0,NULL,NULL);
+			if (PlayerNpcClass == PNPC_Predalien)
+				Sound_Play(SID_PRED_SCREAM1,"h");
 		  break;
 		}
 		case I_Marine:

@@ -766,7 +766,8 @@ void InitialiseCollisionReports(void)
 COLLISIONREPORT* AllocateCollisionReport(DYNAMICSBLOCK* dynPtr)
 {
 	COLLISIONREPORT *newReportPtr = 0; /* Default to null ptr */
-	GLOBALASSERT(dynPtr);
+	if (!dynPtr)
+		return 0;
 
 	if (NumFreeCollisionReports) 
 	{

@@ -2,7 +2,7 @@
 #define KZSORT_ON 1
 
 /* maximum number of modules likely to appear on-screen */
-#define MAX_NUMBER_OF_VISIBLE_MODULES 400
+#define MAX_NUMBER_OF_VISIBLE_MODULES 800
 
 struct KItem
 {

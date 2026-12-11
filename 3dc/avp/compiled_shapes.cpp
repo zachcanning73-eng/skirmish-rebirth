@@ -100,7 +100,7 @@ int load_precompiled_shapes(void)
 
 	if (!mainshapelist)
 	{
-		maxshapes = 750;
+		maxshapes = 2000;
 		/*I'm not using AllocateMem because I'll have to realloc this later*/
 		mainshapelist = (SHAPEHEADER**)malloc(sizeof(SHAPEHEADER*) * maxshapes);
 		LOCALASSERT(mainshapelist);

@@ -121,6 +121,7 @@ static void DoPredatorCloak(PREDATOR_STATUS_BLOCK *predStatus,DYNAMICSBLOCK *dyn
 static int PredatorCanSeeTarget(STRATEGYBLOCK *sbPtr);
 static int PredatorCanSeeObject(STRATEGYBLOCK *sbPtr,STRATEGYBLOCK *target);
 static int PredatorIsAwareOfTarget(STRATEGYBLOCK *sbPtr);
+static int PredatorFireCasterBolt(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int factor);
 
 int TougherNPCPreds;
 
@@ -671,10 +672,13 @@ void CreatePredoBot(VECTORCH *position, int weapon)
                 InitHModelSequence(&predatorStatus->HModelController,0,0,ONE_FIXED);
 
                 if (predatorStatus->Selected_Weapon->UseElevation) {
-                        DELTA_CONTROLLER *delta;
-                        delta=Add_Delta_Sequence(&predatorStatus->HModelController,"Elevation",(int)HMSQT_PredatorStand,(int)PSSS_Elevation,0);
-                        GLOBALASSERT(delta);
-                        delta->timer=32767;
+                        if (HModelSequence_Exists(&predatorStatus->HModelController,(int)HMSQT_PredatorStand,(int)PSSS_Elevation)) {
+                                DELTA_CONTROLLER *delta;
+                                delta=Add_Delta_Sequence(&predatorStatus->HModelController,"Elevation",(int)HMSQT_PredatorStand,(int)PSSS_Elevation,0);
+                                if (delta) {
+                                        delta->timer=32767;
+                                }
+                        }
                 }
 
                 predatorStatus->My_Gun_Section=GetThisSectionData(predatorStatus->HModelController.section_data,predatorStatus->Selected_Weapon->GunName);
@@ -889,10 +893,13 @@ void CreatePredatorDynamic(STRATEGYBLOCK* Generator, PREDATOR_NPC_WEAPONS weapon
         InitHModelSequence(&predatorStatus->HModelController, 0, 0, ONE_FIXED);
 
         if (predatorStatus->Selected_Weapon->UseElevation) {
-            DELTA_CONTROLLER* delta;
-            delta = Add_Delta_Sequence(&predatorStatus->HModelController, "Elevation", (int)HMSQT_PredatorStand, (int)PSSS_Elevation, 0);
-            GLOBALASSERT(delta);
-            delta->timer = 32767;
+            if (HModelSequence_Exists(&predatorStatus->HModelController, (int)HMSQT_PredatorStand, (int)PSSS_Elevation)) {
+                DELTA_CONTROLLER* delta;
+                delta = Add_Delta_Sequence(&predatorStatus->HModelController, "Elevation", (int)HMSQT_PredatorStand, (int)PSSS_Elevation, 0);
+                if (delta) {
+                    delta->timer = 32767;
+                }
+            }
         }
 
         predatorStatus->My_Gun_Section = GetThisSectionData(predatorStatus->HModelController.section_data, predatorStatus->Selected_Weapon->GunName);
@@ -1082,10 +1089,13 @@ void InitPredatorBehaviour(void* bhdata, STRATEGYBLOCK *sbPtr)
                 InitHModelSequence(&predatorStatus->HModelController,0,0,ONE_FIXED);
 
                 if (predatorStatus->Selected_Weapon->UseElevation) {
-                        DELTA_CONTROLLER *delta;
-                        delta=Add_Delta_Sequence(&predatorStatus->HModelController,"Elevation",(int)HMSQT_PredatorStand,(int)PSSS_Elevation,0);
-                        GLOBALASSERT(delta);
-                        delta->timer=32767;
+                        if (HModelSequence_Exists(&predatorStatus->HModelController,(int)HMSQT_PredatorStand,(int)PSSS_Elevation)) {
+                                DELTA_CONTROLLER *delta;
+                                delta=Add_Delta_Sequence(&predatorStatus->HModelController,"Elevation",(int)HMSQT_PredatorStand,(int)PSSS_Elevation,0);
+                                if (delta) {
+                                        delta->timer=32767;
+                                }
+                        }
                 }
 
                 predatorStatus->My_Gun_Section=GetThisSectionData(predatorStatus->HModelController.section_data,predatorStatus->Selected_Weapon->GunName);
@@ -1210,7 +1220,9 @@ void SetPredatorElevation(STRATEGYBLOCK *sbPtr) {
         GLOBALASSERT(angle1<=1024);
 
         elevation_controller=Get_Delta_Sequence(&predatorStatusPointer->HModelController,"Elevation");
-        GLOBALASSERT(elevation_controller);
+        if (!elevation_controller) {
+                return;
+        }
         {
                 int fake_timer;
 
@@ -2445,9 +2457,9 @@ static PRED_RETURN_CONDITION Execute_PFS_Retreat(STRATEGYBLOCK *sbPtr)
         /* timer has timed-out in retreat mode: */
 
         /* Yeah, from where _am_ I running? */
-        if(PredatorIsAwareOfTarget(sbPtr)) {
+        if(PredatorIsAwareOfTarget(sbPtr) && predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule) {
                 predatorStatusPointer->fearmodule=predatorStatusPointer->Target->containingModule->m_aimodule;
-        } else if (predatorStatusPointer->fearmodule==NULL) {
+        } else if (predatorStatusPointer->fearmodule==NULL && sbPtr->containingModule) {
                 predatorStatusPointer->fearmodule=sbPtr->containingModule->m_aimodule;
         }
 
@@ -2731,9 +2743,10 @@ static PRED_RETURN_CONDITION Execute_PNS_DischargePistol(STRATEGYBLOCK *sbPtr)
                         SECTION_DATA *muzzle;
 
                         muzzle=GetThisSectionData(predatorStatusPointer->HModelController.section_data,"dum flash");
-
-                        CreatePPPlasmaBoltKernel(&muzzle->World_Offset, &muzzle->SecMat,0);
-                        predatorStatusPointer->volleySize++;
+                        if (muzzle) {
+                                CreatePPPlasmaBoltKernel(&muzzle->World_Offset, &muzzle->SecMat,0);
+                                predatorStatusPointer->volleySize++;
+                        }
                 }
 
                 if (predatorStatusPointer->volleySize>3) {
@@ -2766,7 +2779,8 @@ static PRED_RETURN_CONDITION Execute_PNS_DischargePistol(STRATEGYBLOCK *sbPtr)
                 if ((sbPtr->SBDamageBlock.Health<(NpcData->StartingStats.Health<<(ONE_FIXED_SHIFT-1)))
                         &&(sbPtr->SBDamageBlock.Health>0)) {
                         /* 50% health? */
-                        if (General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
+                        if (predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule && predatorStatusPointer->Target->containingModule->m_aimodule
+                                        && General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
                                 return(PRC_Request_Withdraw);
                         } else {
                                 predatorStatusPointer->stateTimer = predatorStatusPointer->Selected_Weapon->FiringRate;
@@ -2790,6 +2804,50 @@ static PRED_RETURN_CONDITION Execute_PNS_DischargePistol(STRATEGYBLOCK *sbPtr)
         return(PRC_No_Change);
 }
 
+static int PredatorFireCasterBolt(STRATEGYBLOCK *sbPtr, DAMAGE_PROFILE *damage, int factor)
+{
+        PREDATOR_STATUS_BLOCK *predatorStatusPointer;
+        SECTION_DATA *muzzle;
+        VECTORCH pos;
+        MATRIXCH mat;
+
+        LOCALASSERT(sbPtr);
+        LOCALASSERT(sbPtr->DynPtr);
+        predatorStatusPointer = (PREDATOR_STATUS_BLOCK *)(sbPtr->SBdataptr);
+        LOCALASSERT(predatorStatusPointer);
+
+        if (sbPtr->SBdptr) {
+                ProveHModel(&predatorStatusPointer->HModelController, sbPtr->SBdptr);
+        }
+
+        muzzle = GetThisSectionData(predatorStatusPointer->HModelController.section_data, "dum flash");
+        if (muzzle) {
+                pos = muzzle->World_Offset;
+                mat = muzzle->SecMat;
+        } else {
+                pos = sbPtr->DynPtr->Position;
+                mat = sbPtr->DynPtr->OrientMat;
+        }
+
+        if ((mat.mat31 == 0) && (mat.mat32 == 0) && (mat.mat33 == 0)) {
+                VECTORCH dir;
+                if (!(predatorStatusPointer->Target && predatorStatusPointer->Target->DynPtr)) {
+                        return 0;
+                }
+                dir.vx = predatorStatusPointer->Target->DynPtr->Position.vx - pos.vx;
+                dir.vy = predatorStatusPointer->Target->DynPtr->Position.vy - pos.vy;
+                dir.vz = predatorStatusPointer->Target->DynPtr->Position.vz - pos.vz;
+                if ((dir.vx == 0) && (dir.vy == 0) && (dir.vz == 0)) {
+                        return 0;
+                }
+                Normalise(&dir);
+                MakeMatrixFromDirection(&dir, &mat);
+        }
+
+        InitialiseEnergyBoltBehaviourKernel(&pos, &mat, 0, damage, factor);
+        return 1;
+}
+
 static PRED_RETURN_CONDITION Execute_PNS_AttackWithPlasmaCaster(STRATEGYBLOCK *sbPtr)
 {
         PREDATOR_STATUS_BLOCK *predatorStatusPointer;
@@ -2806,7 +2864,7 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackWithPlasmaCaster(STRATEGYBLOCK *s
         sbPtr->DynPtr->LinVelocity.vy = 0;
         sbPtr->DynPtr->LinVelocity.vz = 0;
 
-        if (predatorStatusPointer->Target==NULL) {
+        if (predatorStatusPointer->Target==NULL || predatorStatusPointer->Target->DynPtr==NULL) {
                 /* Bomb out. */
                 return(PRC_Request_Wander);
         }
@@ -2916,13 +2974,7 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackWithPlasmaCaster(STRATEGYBLOCK *s
                         Sound_Play(SID_PRED_LAUNCHER,"d",&(sbPtr->DynPtr->Position));
 
                         /* Now fire a bolt. */
-
-                        {
-                                SECTION_DATA *muzzle;
-
-                                muzzle=GetThisSectionData(predatorStatusPointer->HModelController.section_data,"dum flash");
-
-                                InitialiseEnergyBoltBehaviourKernel(&muzzle->World_Offset, &muzzle->SecMat,0,&TemplateAmmo[AMMO_PRED_ENERGY_BOLT].MaxDamage[AvP.Difficulty],65536);
+                        if (PredatorFireCasterBolt(sbPtr,&TemplateAmmo[AMMO_PRED_ENERGY_BOLT].MaxDamage[AvP.Difficulty],65536)) {
                                 predatorStatusPointer->volleySize++;
                         }
                         predatorStatusPointer->stateTimer=(ONE_FIXED);
@@ -2968,7 +3020,8 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackWithPlasmaCaster(STRATEGYBLOCK *s
                         if ((sbPtr->SBDamageBlock.Health<(NpcData->StartingStats.Health<<(ONE_FIXED_SHIFT-1)))
                                 &&(sbPtr->SBDamageBlock.Health>0)) {
                                 /* 50% health? */
-                                if (General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
+                                if (predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule && predatorStatusPointer->Target->containingModule->m_aimodule
+                                        && General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
                                         return(PRC_Request_Withdraw);
                                 } else {
                                         predatorStatusPointer->stateTimer = predatorStatusPointer->Selected_Weapon->FiringRate;
@@ -3894,7 +3947,10 @@ static PRED_RETURN_CONDITION Execute_PNS_SwapWeapon(STRATEGYBLOCK *sbPtr) {
                 }
                 predatorStatusPointer->Selected_Weapon=targetWeapon;
                 root_section=GetNamedHierarchyFromLibrary(predatorStatusPointer->Selected_Weapon->Riffname,predatorStatusPointer->Selected_Weapon->HierarchyName);
-                GLOBALASSERT(root_section);
+                if (!root_section) {
+                        predatorStatusPointer->ChangeToWeapon=PNPCW_End;
+                        return(PRC_Request_Hunt);
+                }
 
                 /* Strip out HitDelta for now, if any... */
                 {
@@ -4292,9 +4348,9 @@ static PRED_RETURN_CONDITION Execute_PNS_Retreat(STRATEGYBLOCK *sbPtr)
         #endif
 
         /* Yeah, from where _am_ I running? */
-        if(PredatorIsAwareOfTarget(sbPtr)) {
+        if(PredatorIsAwareOfTarget(sbPtr) && predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule) {
                 predatorStatusPointer->fearmodule=predatorStatusPointer->Target->containingModule->m_aimodule;
-        } else if (predatorStatusPointer->fearmodule==NULL) {
+        } else if (predatorStatusPointer->fearmodule==NULL && sbPtr->containingModule) {
                 predatorStatusPointer->fearmodule=sbPtr->containingModule->m_aimodule;
         }
 
@@ -6456,6 +6512,9 @@ static PRED_RETURN_CONDITION Execute_PNS_DischargeSpeargun(STRATEGYBLOCK *sbPtr)
                         VECTORCH shotVector;
 
                         muzzle=GetThisSectionData(predatorStatusPointer->HModelController.section_data,"dum flash");
+                        if (!muzzle) {
+                                return(PRC_No_Change);
+                        }
 
                         shotVector.vx=muzzle->SecMat.mat31;
                         shotVector.vy=muzzle->SecMat.mat32;
@@ -6508,7 +6567,8 @@ static PRED_RETURN_CONDITION Execute_PNS_DischargeSpeargun(STRATEGYBLOCK *sbPtr)
                 if ((sbPtr->SBDamageBlock.Health<(NpcData->StartingStats.Health<<(ONE_FIXED_SHIFT-1)))
                         &&(sbPtr->SBDamageBlock.Health>0)) {
                         /* 50% health? */
-                        if (General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
+                        if (predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule && predatorStatusPointer->Target->containingModule->m_aimodule
+                                        && General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
                                 return(PRC_Request_Withdraw);
                         } else {
                                 predatorStatusPointer->stateTimer = predatorStatusPointer->Selected_Weapon->FiringRate;
@@ -6548,7 +6608,7 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackBrutallyWithPlasmaCaster(STRATEGY
         sbPtr->DynPtr->LinVelocity.vy = 0;
         sbPtr->DynPtr->LinVelocity.vz = 0;
 
-        if (predatorStatusPointer->Target==NULL) {
+        if (predatorStatusPointer->Target==NULL || predatorStatusPointer->Target->DynPtr==NULL) {
                 /* Bomb out. */
                 return(PRC_Request_Wander);
         }
@@ -6661,10 +6721,6 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackBrutallyWithPlasmaCaster(STRATEGY
                         /* Now fire a bolt. */
 
                         {
-                                SECTION_DATA *muzzle;
-
-                                muzzle=GetThisSectionData(predatorStatusPointer->HModelController.section_data,"dum flash");
-
                                 Pred_Weapon_Damage=TemplateAmmo[AMMO_PRED_ENERGY_BOLT].MaxDamage[AvP.Difficulty];
 
                                 Pred_Weapon_Damage.Impact               =MUL_FIXED(TemplateAmmo[AMMO_PRED_ENERGY_BOLT].MaxDamage[AvP.Difficulty].Impact         ,10000);
@@ -6677,8 +6733,9 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackBrutallyWithPlasmaCaster(STRATEGY
                                 Pred_Weapon_Damage.BlowUpSections=1;
                                 Pred_Weapon_Damage.Special=0;
 
-                                InitialiseEnergyBoltBehaviourKernel(&muzzle->World_Offset, &muzzle->SecMat,0,&Pred_Weapon_Damage,65536);
-                                predatorStatusPointer->volleySize++;
+                                if (PredatorFireCasterBolt(sbPtr,&Pred_Weapon_Damage,65536)) {
+                                        predatorStatusPointer->volleySize++;
+                                }
                         }
                         predatorStatusPointer->enableSwap=1;
                         //return(SRC_No_Change);
@@ -6725,7 +6782,8 @@ static PRED_RETURN_CONDITION Execute_PNS_AttackBrutallyWithPlasmaCaster(STRATEGY
                         if ((sbPtr->SBDamageBlock.Health<(NpcData->StartingStats.Health<<(ONE_FIXED_SHIFT-1)))
                                 &&(sbPtr->SBDamageBlock.Health>0)) {
                                 /* 50% health? */
-                                if (General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
+                                if (predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule && predatorStatusPointer->Target->containingModule->m_aimodule
+                                        && General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
                                         return(PRC_Request_Withdraw);
                                 } else {
                                         predatorStatusPointer->stateTimer = predatorStatusPointer->Selected_Weapon->FiringRate;
@@ -6960,7 +7018,8 @@ static PRED_RETURN_CONDITION Execute_PNS_NewDischargePistol(STRATEGYBLOCK *sbPtr
                 if ((sbPtr->SBDamageBlock.Health<(NpcData->StartingStats.Health<<(ONE_FIXED_SHIFT-1)))
                         &&(sbPtr->SBDamageBlock.Health>0)) {
                         /* 50% health? */
-                        if (General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
+                        if (predatorStatusPointer->Target && predatorStatusPointer->Target->containingModule && predatorStatusPointer->Target->containingModule->m_aimodule
+                                        && General_GetAIModuleForRetreat(sbPtr,predatorStatusPointer->Target->containingModule->m_aimodule,5)) {
                                 return(PRC_Request_Withdraw);
                         } else {
                                 predatorStatusPointer->stateTimer = predatorStatusPointer->Selected_Weapon->FiringRate;

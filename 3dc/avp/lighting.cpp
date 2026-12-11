@@ -240,7 +240,7 @@ void LightBlockDeallocation(void)
 *      LIGHT ELEMENT CODE         *
 *                                 *
 ******************************KJL*/
-#define MAX_NO_OF_LIGHTELEMENTS 500
+#define MAX_NO_OF_LIGHTELEMENTS 1500
 LIGHTELEMENT LightElementStorage[MAX_NO_OF_LIGHTELEMENTS];
 int NumActiveLightElements;
 

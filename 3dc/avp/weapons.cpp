@@ -11701,7 +11701,7 @@ DISPLAYBLOCK *MakePistolCasing(VECTORCH *position,MATRIXCH *orient) {
 	MODULEMAPBLOCK *mmbptr;
 	MODULE m_temp;
 
-	if( (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
+	if (EngineIsCrowded() || (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
 
 	mmbptr = &TempModuleMap;
 

@@ -40,7 +40,7 @@ extern AIMODULE *FarNPC_GetTargetAIModuleForMarineRespond(STRATEGYBLOCK *sbPtr);
 extern void FarNpc_FlipAround(STRATEGYBLOCK *sbPtr);
 
 /* this define to help stop aliens coagulating in the environment */
-#define MAX_GENERATORNPCSPERMODULE	5
-#define MAX_VISIBLEGENERATORNPCS	8 //12
+#define MAX_GENERATORNPCSPERMODULE	80
+#define MAX_VISIBLEGENERATORNPCS	150
 
 #endif

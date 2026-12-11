@@ -5317,9 +5317,21 @@ STRATEGYBLOCK *MakeNewCorpse()
 			}
 			case(I_Alien):
 			{
-				corpseData->hltable=GetThisHitLocationTable("alien");
-				
-				root_section = GetNamedHierarchyFromLibrary("hnpcalien","alien");
+				if (PlayerNpcClass == PNPC_Predalien)
+				{
+					corpseData->hltable=GetThisHitLocationTable("predalien");
+					root_section = GetNamedHierarchyFromLibrary("hnpcpred_alien","TEMPLATE");
+				}
+				else if (PlayerNpcClass == PNPC_Praetorian)
+				{
+					corpseData->hltable=GetThisHitLocationTable("praetorian");
+					root_section = GetNamedHierarchyFromLibrary("hnpcpretorian","Template");
+				}
+				else
+				{
+					corpseData->hltable=GetThisHitLocationTable("alien");
+					root_section = GetNamedHierarchyFromLibrary("hnpcalien","alien");
+				}
 				Create_HModel(&corpseData->HModelController,root_section);
 				
 				//choose a default sequence , the proper death anim will be set later	

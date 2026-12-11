@@ -80,7 +80,7 @@ DISPLAYBLOCK *MakeDebris(AVP_BEHAVIOUR_TYPE bhvr, VECTORCH *positionPtr)
   MODULEMAPBLOCK *mmbptr;
   MODULE m_temp;
 
-  if( (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
+  if (EngineIsCrowded() || (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
 
   // 1. Set up shape data BEFORE making the displayblock,
   // since "AllocateModuleObject()" will fill in shapeheader
@@ -631,7 +631,7 @@ void MakeFragments (STRATEGYBLOCK * sbptr)
 	SHAPEFRAGMENT * frags;
 	SHAPEFRAGMENTDESC * fragdesc;
 
-	if( (NumActiveBlocks > maxobjects-5)
+	if (EngineIsCrowded() || (NumActiveBlocks > maxobjects-5)
 			|| (NumActiveStBlocks > maxstblocks-5))
 		return;
 
@@ -863,7 +863,7 @@ DISPLAYBLOCK *MakeHierarchicalDebris(STRATEGYBLOCK *parent_sbPtr,SECTION_DATA *r
 	if(positionPtr->vz>1000000 || positionPtr->vz<-1000000)
 		return NULL;
 
-	if( (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
+	if (EngineIsCrowded() || (NumActiveBlocks > maxobjects-5) || (NumActiveStBlocks > maxstblocks-5)) return NULL;
 
 	/* Right away, try to intercept all molotov cocktails! */
 	GLOBALASSERT(root);
@@ -1462,11 +1462,18 @@ void HierarchicalFragmentBehaviour(STRATEGYBLOCK *sptr)
 
     GLOBALASSERT(sptr);
     hdbhv = (HDEBRIS_BEHAV_BLOCK * ) sptr->SBdataptr;
-    GLOBALASSERT(sptr->SBdptr);
+	if (!hdbhv)
+	{
+		DestroyAnyStrategyBlock(sptr);
+		return;
+	}
 
 	dynPtr=sptr->DynPtr;
-
-	GLOBALASSERT(dynPtr);
+	if (!dynPtr)
+	{
+		DestroyAnyStrategyBlock(sptr);
+		return;
+	}
 
 	reportptr=dynPtr->CollisionReportPtr;
 
@@ -1475,6 +1482,9 @@ void HierarchicalFragmentBehaviour(STRATEGYBLOCK *sptr)
 		DestroyAnyStrategyBlock(sptr);
 		return;
 	}
+
+	if (EngineIsCrowded())
+		hdbhv->counter -= NormalFrameTime * 3;
 
 	{
 		DISPLAYBLOCK *dispPtr = sptr->SBdptr;
@@ -1722,7 +1732,7 @@ STRATEGYBLOCK*  MakeDebrisForLoad(int shapeIndex,int counter,BOOL dynamicModuleO
 
 	DYNAMICSBLOCK *dynPtr;
 
-	if( (NumActiveBlocks > maxobjects-5)
+	if (EngineIsCrowded() || (NumActiveBlocks > maxobjects-5)
 			|| (NumActiveStBlocks > maxstblocks-5))
 		return NULL;
 

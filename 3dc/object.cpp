@@ -370,6 +370,9 @@ LIGHTBLOCK* AllocateLightBlock(void)
 
 void DeallocateLightBlock(LIGHTBLOCK *lptr)
 {
+	if (!lptr)
+		return;
+
 	/* Not all lights come from the free light list */
 	if (lptr->LightFlags & LFlag_WasNotAllocated) 
 		return;
@@ -410,6 +413,9 @@ LIGHTBLOCK* AddLightBlock(DISPLAYBLOCK *dptr, LIGHTBLOCK *lptr_to_add)
 	LIGHTBLOCK **freelarrayptr;
 	LIGHTBLOCK *lptr = 0;
 	int i, lfree;
+
+	if (!dptr)
+		return 0;
 
 	/* Are there any free slots? */
 	lfree = FALSE;

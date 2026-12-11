@@ -178,7 +178,7 @@ static int *VertexNumberPtr = 0;
 extern struct KItem KItemList[maxpolyptrs];
 extern int *MorphedObjectPointsPtr;
 
-#define MAX_NO_OF_TRANSLUCENT_POLYGONS 1000
+#define MAX_NO_OF_TRANSLUCENT_POLYGONS 2500
 RENDERPOLYGON TranslucentPolygons[MAX_NO_OF_TRANSLUCENT_POLYGONS];
 POLYHEADER TranslucentPolygonHeaders[MAX_NO_OF_TRANSLUCENT_POLYGONS];
 int CurrentNumberOfTranslucentPolygons;

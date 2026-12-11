@@ -1,7 +1,7 @@
 #ifndef _included_sfx_h_ /* Is this your first time? */
 #define _included_sfx_h_ 1
 
-#define MAX_NO_OF_SFX_BLOCKS 10
+#define MAX_NO_OF_SFX_BLOCKS 64
 enum SFX_ID
 {
 	SFX_NONE,

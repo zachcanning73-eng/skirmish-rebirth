@@ -14,6 +14,7 @@
 #include "psndplat.h"
 #include "menus.h"
 #include "scream.h"
+#include "player.h"
 #include "io.h"
 #define UseLocalAssert TRUE
 #include "ourasert.h"
@@ -504,12 +505,12 @@ void MakeRicochetSound(VECTORCH *position)
 
 void PlayAlienSwipeSound(void)
 {
-	PlayAlienSound(0, ASC_Swipe,((FastRandom()&255)-128), &weaponHandle, NULL);
+	PlayAlienSound(PlayerAlienVoiceType(), ASC_Swipe,((FastRandom()&255)-128), &weaponHandle, NULL);
 }
 
 void PlayAlienTailSound(void)
 {
-	PlayAlienSound(0, ASC_TailSound, ((FastRandom()&255)-128), &weaponHandle, NULL);
+	PlayAlienSound(PlayerAlienVoiceType(), ASC_TailSound, ((FastRandom()&255)-128), &weaponHandle, NULL);
 }
 
 void PlayPredSlashSound(void)

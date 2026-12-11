@@ -22,6 +22,7 @@ enum
 extern int PlayerNpcClass;
 void ApplySelectedSpecies(int species);
 int NpcStatForPlayerClass(void);
+int PlayerAlienVoiceType(void);
 
 #endif
 

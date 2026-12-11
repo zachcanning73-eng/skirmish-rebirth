@@ -104,11 +104,13 @@
 	/* defines */
 	#define DEFAULTHIVESTATETIME		(60*ONE_FIXED)
 
-	#define MAXGENNPCS_MAX				(255)
+	/* AvPx can keep far more NPCs than the original 255 hive cap. Leave a
+	   few strategy-block slots for corpses, shots and pickups. */
+	#define MAXGENNPCS_MAX				(2400)
 	#define MAXGENNPCS_MIN				(0)
-	#define GENSPERMINUTE_MAX			(255)
+	#define GENSPERMINUTE_MAX			(2400)
 	#define GENSPERMINUTE_MIN			(0)
-	#define INCREASEGENSPERMINUTE_MAX	(255)
+	#define INCREASEGENSPERMINUTE_MAX	(2400)
 	#define INCREASEGENSPERMINUTE_MIN	(0)
 
 	#define GENERATORTIME_MAX			(120*ONE_FIXED)

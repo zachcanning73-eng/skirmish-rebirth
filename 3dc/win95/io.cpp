@@ -261,8 +261,8 @@ void FrameCounterHandler(void)
 	}
 
 	/* cap NormalFrameTime if frame rate is really low */
-	if (NormalFrameTime > 16384) // 0.25. quarter of a second?
-		NormalFrameTime = 16384;
+	if (NormalFrameTime > 8192) /* 1/8s - large steps explode physics in crowded fights */
+		NormalFrameTime = 8192;
 
 	GlobalFrameCounter++;
 	CloakingPhase += NormalFrameTime>>5;

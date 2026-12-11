@@ -13,6 +13,7 @@
 #include "pheromone.h"
 #include "pfarlocs.h"
 #include "bh_generator.h"
+#include "skirmish_waves.h"
 #include "pvisible.h"
 #include "lighting.h"
 #include "bh_predator.h"
@@ -100,6 +101,15 @@ unsigned char Null_Name[8];
    if we have run out of memory.
 */
 int memoryInitialisationFailure = 0;
+
+extern int NumActiveBlocks;
+extern int NumActiveStBlocks;
+
+int EngineIsCrowded(void)
+{
+	return (NumActiveBlocks > (maxobjects - 150))
+		|| (NumActiveStBlocks > (maxstblocks - 150));
+}
 
 
 /* start inits for the game*/
@@ -362,6 +372,7 @@ void UpdateGame(void)
 	Call the alien hive management function
 	-------------------------------------------------*/
 	DoHive();
+	DoSkirmishWaves();
 	DoSquad();
 
 	ObjectBehaviours();

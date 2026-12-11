@@ -23,6 +23,7 @@
 #include "huddefs.h"
 #include "showcmds.h"
 #include "ConfigFile.h"
+#include "skirmish_waves.h"
 
 /* externs for this file */
 extern char *ModuleCurrVisArray;
@@ -226,7 +227,7 @@ void GeneratorBehaviour(STRATEGYBLOCK *sbPtr)
 	}
 
 	/* if there are too many NPCs in the module, do not create a new one */
-	if(PherAi_Buf[(sbPtr->containingModule->m_aimodule->m_index)] >= MAX_GENERATORNPCSPERMODULE)
+	if(!netGameData.skirmishMode && PherAi_Buf[(sbPtr->containingModule->m_aimodule->m_index)] >= MAX_GENERATORNPCSPERMODULE)
 	{
 		#if logGenData
 		{
@@ -253,7 +254,7 @@ void GeneratorBehaviour(STRATEGYBLOCK *sbPtr)
 				return;
 		}
 	}
-	else
+	else if (!netGameData.skirmishMode)
 	{
 		if(genBlock->use_own_max_npc)
 		{
@@ -534,6 +535,7 @@ void InitHive(void)
 	#endif
 
 	ActivateHive();
+	InitSkirmishWaves();
 }
 
 void ActivateHive(void) {

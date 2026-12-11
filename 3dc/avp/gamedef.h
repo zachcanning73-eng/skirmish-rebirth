@@ -216,6 +216,7 @@ extern int memoryInitialisationFailure;
 /*******************MISC extern functions ***/
 
 extern void DealWithElapsedTime();
+extern int EngineIsCrowded(void);
 
 #define GAMEDEF_INCLUDED
 

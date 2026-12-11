@@ -128,7 +128,7 @@ typedef struct collisionreport
 } COLLISIONREPORT;
 
 #define MAX_NO_OF_DYNAMICS_BLOCKS maxstblocks
-#define MAX_NO_OF_COLLISION_REPORTS 400
+#define MAX_NO_OF_COLLISION_REPORTS 4096
 /*KJL****************************************************************************************
 *                                    P R O T O T Y P E S	                                *
 ****************************************************************************************KJL*/
